@@ -268,46 +268,43 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
   // If collapsed in floating mode, show launcher button
   if (!isOpen && !standalone) {
     return (
-      <div className="fixed bottom-6 right-6 z-50">
+      <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50">
         <button
           onClick={() => setIsOpen(true)}
-          className="group relative flex items-center gap-3 px-5 py-3.5 rounded-full bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-700 text-white shadow-xl shadow-purple-600/30 hover:shadow-purple-600/50 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/20"
+          className="group relative flex items-center gap-2.5 sm:gap-3 px-4 sm:px-5 py-3 sm:py-3.5 rounded-full bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-700 text-white shadow-xl shadow-purple-600/30 hover:shadow-purple-600/50 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/20"
         >
-          <span className="relative flex h-3 w-3">
+          <span className="relative flex h-2.5 w-2.5 sm:h-3 sm:w-3">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-400"></span>
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 sm:h-3 sm:w-3 bg-emerald-400"></span>
           </span>
-          <Bot className="w-5 h-5 text-white animate-bounce" style={{ animationDuration: '3s' }} />
-          <span className="font-bold text-sm tracking-wide">AI Copilot</span>
-          <Sparkles className="w-4 h-4 text-purple-200 group-hover:rotate-12 transition-transform" />
+          <Bot className="w-4 h-4 sm:w-5 sm:h-5 text-white animate-bounce" style={{ animationDuration: '3s' }} />
+          <span className="font-bold text-xs sm:text-sm tracking-wide">AI Copilot</span>
+          <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-purple-200 group-hover:rotate-12 transition-transform" />
         </button>
       </div>
     );
   }
 
   const containerClasses = standalone
-    ? 'w-full h-full flex flex-col bg-white rounded-3xl border border-surface-200 shadow-xl overflow-hidden'
+    ? 'w-full h-full flex flex-col bg-white rounded-2xl sm:rounded-3xl border border-surface-200 shadow-xl overflow-hidden'
     : isMaximized
-      ? 'fixed inset-4 sm:inset-10 z-50 flex flex-col bg-white rounded-3xl border border-surface-200 shadow-2xl overflow-hidden'
-      : 'fixed bottom-6 right-6 z-50 w-[95vw] sm:w-[440px] h-[640px] max-h-[88vh] flex flex-col bg-white rounded-3xl border border-surface-200 shadow-2xl shadow-purple-950/15 overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-200';
+      ? 'fixed inset-2 sm:inset-10 z-50 flex flex-col bg-white rounded-2xl sm:rounded-3xl border border-surface-200 shadow-2xl overflow-hidden'
+      : 'fixed bottom-3 sm:bottom-6 right-2.5 sm:right-6 z-50 w-[calc(100vw-20px)] sm:w-[440px] max-w-[440px] h-[580px] sm:h-[640px] max-h-[calc(100dvh-24px)] sm:max-h-[88vh] flex flex-col bg-white rounded-2xl sm:rounded-3xl border border-surface-200 shadow-2xl shadow-purple-950/15 overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-200';
 
   return (
     <>
       <div className={containerClasses}>
         {/* Chatbox Header */}
-        <div className="flex items-center justify-between px-5 py-4 bg-gradient-to-r from-purple-700 via-indigo-600 to-purple-800 text-white select-none">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-inner">
-              <Bot className="w-5 h-5" />
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 sm:py-4 bg-gradient-to-r from-purple-700 via-indigo-600 to-purple-800 text-white select-none">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-inner shrink-0">
+              <Bot className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm leading-tight">MediaVault AI Copilot</h3>
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-400/20 text-emerald-300 border border-emerald-400/30">
-                  Online
-                </span>
+                <h3 className="font-bold text-xs sm:text-sm leading-tight truncate">MediaVault AI Copilot</h3>
               </div>
-              <p className="text-[11px] text-purple-200/90 leading-tight mt-0.5">
+              <p className="text-[10px] sm:text-[11px] text-purple-200/90 leading-tight mt-0.5 truncate">
                 English • Tanglish • தமிழ் Voice & Text
               </p>
             </div>

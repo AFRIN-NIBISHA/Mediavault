@@ -120,9 +120,9 @@ export function DashboardPage() {
       </div>
 
       {/* Main Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
         {/* Total Storage */}
-        <div className="p-5 rounded-3xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-premium flex flex-col justify-between">
+        <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-premium flex flex-col justify-between">
           <div className="flex items-center justify-between text-surface-400">
             <span className="text-xs font-bold uppercase tracking-wider">Storage Used</span>
             <div className="w-8 h-8 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 flex items-center justify-center">
@@ -146,7 +146,7 @@ export function DashboardPage() {
         </div>
 
         {/* Total Photos */}
-        <div className="p-5 rounded-3xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-premium flex flex-col justify-between">
+        <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-premium flex flex-col justify-between">
           <div className="flex items-center justify-between text-surface-400">
             <span className="text-xs font-bold uppercase tracking-wider">Photos</span>
             <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center">
@@ -165,7 +165,7 @@ export function DashboardPage() {
         </div>
 
         {/* Total Documents & PDFs */}
-        <div className="p-5 rounded-3xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-premium flex flex-col justify-between">
+        <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-premium flex flex-col justify-between">
           <div className="flex items-center justify-between text-surface-400">
             <span className="text-xs font-bold uppercase tracking-wider">Documents & PDFs</span>
             <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -184,7 +184,7 @@ export function DashboardPage() {
         </div>
 
         {/* Duplicates Alert */}
-        <div className="p-5 rounded-3xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-premium flex flex-col justify-between">
+        <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-premium flex flex-col justify-between">
           <div className="flex items-center justify-between text-surface-400">
             <span className="text-xs font-bold uppercase tracking-wider">Duplicate Files</span>
             <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">

@@ -46,7 +46,7 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-surface-50 dark:bg-surface-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
+    <div className="min-h-screen bg-surface-50 dark:bg-surface-950 flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 lg:px-8 relative">
       <div className="absolute top-4 right-4">
         <button
           type="button"
@@ -57,7 +57,7 @@ export function RegisterPage() {
           {theme === 'light' ? <Moon className="w-4 h-4 text-purple-600" /> : <Sun className="w-4 h-4 text-amber-400" />}
         </button>
       </div>
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
+      <div className="w-full max-w-md mx-auto text-center">
         <Link to="/" className="inline-flex items-center space-x-3 mb-4">
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-purple-600 to-violet-400 flex items-center justify-center text-white shadow-elevated">
             <FolderLock className="w-6 h-6" />
@@ -77,8 +77,8 @@ export function RegisterPage() {
         </p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white dark:bg-surface-900 py-8 px-6 sm:px-8 shadow-elevated rounded-3xl border border-surface-200 dark:border-surface-800 space-y-6">
+      <div className="mt-6 sm:mt-8 w-full max-w-md mx-auto">
+        <div className="bg-white dark:bg-surface-900 py-6 sm:py-8 px-4 sm:px-8 shadow-elevated rounded-2xl sm:rounded-3xl border border-surface-200 dark:border-surface-800 space-y-6">
           {errorMsg && (
             <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />

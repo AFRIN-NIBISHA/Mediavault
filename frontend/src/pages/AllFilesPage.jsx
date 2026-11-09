@@ -383,8 +383,8 @@ export function AllFilesPage() {
           ))}
         </div>
       ) : (
-        <div className="rounded-2xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 overflow-hidden shadow-subtle">
-          <table className="w-full text-left">
+        <div className="rounded-2xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 overflow-x-auto shadow-subtle">
+          <table className="w-full text-left min-w-[600px] sm:min-w-0">
             <thead className="bg-surface-50 dark:bg-surface-800/60 border-b border-surface-200 dark:border-surface-800 text-[11px] font-bold uppercase tracking-wider text-surface-400">
               <tr>
                 <th className="w-10 px-4 py-3">
