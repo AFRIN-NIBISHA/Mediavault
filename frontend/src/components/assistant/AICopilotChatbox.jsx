@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   MessageSquare,
   Sparkles,
@@ -265,10 +266,19 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
     }
   };
 
-  // If collapsed in floating mode, show launcher button
+  // If collapsed in floating mode, show launcher button anchored to the bottom-right corner
   if (!isOpen && !standalone) {
-    return (
-      <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50">
+    const launcherNode = (
+      <div
+        className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[9999]"
+        style={{
+          position: 'fixed',
+          bottom: '24px',
+          right: '24px',
+          left: 'auto',
+          zIndex: 9999
+        }}
+      >
         <button
           onClick={() => setIsOpen(true)}
           className="group relative flex items-center gap-2.5 sm:gap-3 px-4 sm:px-5 py-3 sm:py-3.5 rounded-full bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-700 text-white shadow-xl shadow-purple-600/30 hover:shadow-purple-600/50 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/20"
@@ -283,17 +293,31 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
         </button>
       </div>
     );
+
+    return typeof document !== 'undefined' ? createPortal(launcherNode, document.body) : launcherNode;
   }
 
   const containerClasses = standalone
     ? 'w-full h-full flex flex-col bg-white rounded-2xl sm:rounded-3xl border border-surface-200 shadow-xl overflow-hidden'
     : isMaximized
-      ? 'fixed inset-2 sm:inset-10 z-50 flex flex-col bg-white rounded-2xl sm:rounded-3xl border border-surface-200 shadow-2xl overflow-hidden'
-      : 'fixed bottom-3 sm:bottom-6 right-2.5 sm:right-6 z-50 w-[calc(100vw-20px)] sm:w-[440px] max-w-[440px] h-[580px] sm:h-[640px] max-h-[calc(100dvh-24px)] sm:max-h-[88vh] flex flex-col bg-white rounded-2xl sm:rounded-3xl border border-surface-200 shadow-2xl shadow-purple-950/15 overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-200';
+      ? 'fixed inset-2 sm:inset-10 z-[9999] flex flex-col bg-white rounded-2xl sm:rounded-3xl border border-surface-200 shadow-2xl overflow-hidden'
+      : 'fixed bottom-3 sm:bottom-6 right-2.5 sm:right-6 z-[9999] w-[calc(100vw-20px)] sm:w-[440px] max-w-[440px] h-[580px] sm:h-[640px] max-h-[calc(100dvh-24px)] sm:max-h-[88vh] flex flex-col bg-white rounded-2xl sm:rounded-3xl border border-surface-200 shadow-2xl shadow-purple-950/15 overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-200';
 
-  return (
+  const containerStyles = !standalone
+    ? isMaximized
+      ? { zIndex: 9999 }
+      : {
+          position: 'fixed',
+          bottom: '24px',
+          right: '24px',
+          left: 'auto',
+          zIndex: 9999
+        }
+    : undefined;
+
+  const chatboxContent = (
     <>
-      <div className={containerClasses}>
+      <div className={containerClasses} style={containerStyles}>
         {/* Chatbox Header */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 sm:py-4 bg-gradient-to-r from-purple-700 via-indigo-600 to-purple-800 text-white select-none">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -666,5 +690,9 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
       )}
     </>
   );
+
+  return (!standalone && typeof document !== 'undefined')
+    ? createPortal(chatboxContent, document.body)
+    : chatboxContent;
 }
 
