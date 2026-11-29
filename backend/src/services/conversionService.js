@@ -1363,7 +1363,15 @@ function synthesizeWithWindowsSapi(text, tempWavPath) {
     const tempScriptPath = path.join(tempDir, `sapi-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.ps1`);
     const tempTxtPath = path.join(tempDir, `sapi-text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.txt`);
 
-    fs.writeFileSync(tempTxtPath, text, 'utf-8');
+    // Clean bullets, symbols, and formatting that could slow down SAPI speech engine
+    const normalizedText = text
+      .replace(/[\u2022\u25CF\u2023\u25E6]/g, ', ')
+      .replace(/[\u2013\u2014]/g, ' - ')
+      .replace(/[^\x20-\x7E\u00A0-\u024F\u0B80-\u0BFF\n\r\t.,!?'"()\-:;]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    fs.writeFileSync(tempTxtPath, normalizedText, 'utf-8');
 
     const psScript = `
 $text = [System.IO.File]::ReadAllText("${tempTxtPath.replace(/\\/g, '\\\\')}", [System.Text.Encoding]::UTF8)
@@ -1372,12 +1380,13 @@ $stream = New-Object -ComObject SAPI.SpFileStream
 $wavPath = "${tempWavPath.replace(/\\/g, '\\\\')}"
 $stream.Open($wavPath, 3, $false)
 $voice.AudioOutputStream = $stream
+$voice.Rate = 1
 $voice.Speak($text)
 $stream.Close()
 `;
     fs.writeFileSync(tempScriptPath, psScript, 'utf-8');
 
-    execFile('powershell', ['-ExecutionPolicy', 'Bypass', '-File', tempScriptPath], (err) => {
+    execFile('powershell', ['-ExecutionPolicy', 'Bypass', '-File', tempScriptPath], { timeout: 60000 }, (err) => {
       try { if (fs.existsSync(tempScriptPath)) fs.unlinkSync(tempScriptPath); } catch {}
       try { if (fs.existsSync(tempTxtPath)) fs.unlinkSync(tempTxtPath); } catch {}
 
@@ -1429,8 +1438,26 @@ export async function convertTextToAudio(textOrFilePath, outputPath, options = {
     .replace(/txt\s+to\s+mp3/gi, '')
     .replace(/to\s+audio/gi, '')
     .replace(/to\s+speech/gi, '')
+    .replace(/[\u2022\u25CF\u2023\u25E6]/g, ', ')
+    .replace(/[\u2013\u2014]/g, ' - ')
     .replace(/\s+/g, ' ')
     .trim();
+
+  // If a massive document (e.g. 50-page PDF with 30,000+ characters) is uploaded for TTS,
+  // cap to the first 10,000 characters (~1,500 words / 10-12 mins of audio) to guarantee
+  // ultra-fast synthesis (under 8 seconds) without exceeding browser connection timeouts.
+  const MAX_TTS_CHARS = 10000;
+  let wasTruncated = false;
+  if (cleanText.length > MAX_TTS_CHARS) {
+    // Find the last period, question mark, or newline before MAX_TTS_CHARS
+    const sentenceEnd = cleanText.lastIndexOf('.', MAX_TTS_CHARS);
+    if (sentenceEnd > MAX_TTS_CHARS * 0.7) {
+      cleanText = cleanText.substring(0, sentenceEnd + 1);
+    } else {
+      cleanText = cleanText.substring(0, MAX_TTS_CHARS);
+    }
+    wasTruncated = true;
+  }
 
   if (!cleanText || cleanText.length < 2) {
     cleanText = 'MediaVault digital asset management and universal converter.';

@@ -2,7 +2,7 @@ import axios from 'axios';
 
 const api = axios.create({
   baseURL: '/api',
-  timeout: 60000 // 60s for heavy file operations
+  timeout: 300000 // 300s (5 minutes) for heavy conversions (video, large document TTS, zip archives)
 });
 
 // Request interceptor: attach JWT token
