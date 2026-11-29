@@ -9,7 +9,8 @@ import * as conversionService from '../services/conversionService.js';
 export async function handleAssistantChat(req, res, next) {
   try {
     const userId = req.user.id;
-    const { message = '', fileId } = req.body;
+    const message = req.body.message || req.body.prompt || '';
+    const { fileId } = req.body;
     const uploadDir = path.resolve(process.cwd(), 'uploads');
 
     let inputPath = null;

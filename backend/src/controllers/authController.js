@@ -86,7 +86,7 @@ export async function register(req, res) {
 
 export async function login(req, res) {
   try {
-    const loginInput = req.body.login || req.body.email || req.body.username;
+    const loginInput = req.body.login || req.body.loginInput || req.body.email || req.body.username;
     const { password } = req.body;
     if (!loginInput || !password) {
       return res.status(400).json({ success: false, message: 'Email/username and password are required.' });
