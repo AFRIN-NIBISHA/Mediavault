@@ -165,7 +165,8 @@ export async function handleUniversalConvert(req, res, next) {
     const outputBuffer = fs.readFileSync(tempOutputPath);
     let savedFile = null;
 
-    if (saveToVault) {
+    const shouldSaveToVault = saveToVault !== false && saveToVault !== 'false';
+    if (shouldSaveToVault) {
       savedFile = await saveBufferAsMediaVaultFile(
         req.user.id,
         outputBuffer,
@@ -258,7 +259,8 @@ export async function handleAudioToText(req, res, next) {
     const outputBuffer = fs.readFileSync(tempOutputPath);
     let savedFile = null;
 
-    if (saveToVault) {
+    const shouldSaveToVault = saveToVault !== false && saveToVault !== 'false';
+    if (shouldSaveToVault) {
       savedFile = await saveBufferAsMediaVaultFile(
         req.user.id,
         outputBuffer,
@@ -326,7 +328,8 @@ export async function handleTextToAudio(req, res, next) {
     const outputBuffer = fs.readFileSync(tempOutputPath);
     let savedFile = null;
 
-    if (saveToVault) {
+    const shouldSaveToVault = saveToVault !== false && saveToVault !== 'false';
+    if (shouldSaveToVault) {
       savedFile = await saveBufferAsMediaVaultFile(
         req.user.id,
         outputBuffer,

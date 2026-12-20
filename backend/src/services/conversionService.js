@@ -20,20 +20,43 @@ ffmpeg.setFfmpegPath(ffmpegInstaller.path);
 /**
  * Helper to extract text and page count from PDF buffer
  */
-async function extractPdfText(dataBuffer) {
+async function extractPdfText(dataBuffer, options = {}) {
+  const { strict = false } = options;
+  let parser = null;
   try {
-    const parser = new PDFParse({ data: dataBuffer });
-    const res = await parser.getText();
-    await parser.destroy();
+    parser = new PDFParse({ data: dataBuffer });
+    const res = await parser.getText({
+      lineEnforce: true,
+      cellSeparator: '\t',
+      pageJoiner: ''
+    });
+
+    const pages = Array.isArray(res.pages) ? res.pages : [];
+    const text = pages.length > 0
+      ? pages.map(p => (p.text || '').replace(/\r\n/g, '\n').trimEnd()).join('\n\n')
+      : (res.text || '').replace(/\r\n/g, '\n');
+
     return {
-      text: res.text || '',
-      numpages: res.total || 1
+      text,
+      numpages: res.total || pages.length || 1
     };
   } catch (e) {
+    console.error('PDF text extraction failed:', e.message);
+    if (strict) {
+      throw new Error(`Could not extract text from PDF: ${e.message}`);
+    }
     return {
       text: '',
       numpages: 1
     };
+  } finally {
+    if (parser) {
+      try {
+        await parser.destroy();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
   }
 }
 
@@ -487,9 +510,13 @@ export async function convertPdfToExcel(pdfPath, outputPath) {
  */
 export async function convertPdfToTxt(pdfPath, outputPath) {
   const dataBuffer = fs.readFileSync(pdfPath);
-  const parsed = await extractPdfText(dataBuffer);
-  fs.writeFileSync(outputPath, parsed.text, 'utf8');
-  return { outputPath, pageCount: parsed.numpages, charCount: parsed.text.length };
+  const parsed = await extractPdfText(dataBuffer, { strict: true });
+  const text = parsed.text || '';
+  if (!text.trim()) {
+    throw new Error('No selectable text found in this PDF. If it is a scanned PDF, please use the AI OCR tool instead.');
+  }
+  fs.writeFileSync(outputPath, text, 'utf8');
+  return { outputPath, pageCount: parsed.numpages, charCount: text.length };
 }
 
 /**

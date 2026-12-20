@@ -388,8 +388,11 @@ export function UniversalConverterPage() {
       clearInterval(timer);
       console.warn('Backend conversion failed, attempting in-browser offline converter:', err);
 
-      const isImageConvert = ['png', 'jpg', 'jpeg', 'webp', 'bmp'].includes(targetFormat.toLowerCase());
-      const isTextConvert = ['csv', 'json', 'html', 'txt'].includes(targetFormat.toLowerCase());
+      const sourceExt = (selectedFile?.name || '').split('.').pop()?.toLowerCase() || '';
+      const isPlainTextSource = ['txt', 'csv', 'tsv', 'json', 'md', 'xml', 'html', 'htm', 'log'].includes(sourceExt);
+      const isImageSource = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'].includes(sourceExt);
+      const isImageConvert = isImageSource && ['png', 'jpg', 'jpeg', 'webp', 'bmp'].includes(targetFormat.toLowerCase());
+      const isTextConvert = isPlainTextSource && ['csv', 'json', 'html', 'txt'].includes(targetFormat.toLowerCase());
 
       if (selectedFile instanceof File && (isImageConvert || isTextConvert)) {
         try {
@@ -1200,7 +1203,7 @@ export function UniversalConverterPage() {
                       {result.downloadUrl && (
                         <a
                           href={result.downloadUrl}
-                          download
+                          download={result.filename || true}
                           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
@@ -1235,13 +1238,13 @@ export function UniversalConverterPage() {
                     <div className="space-y-1">
                       <p className="font-bold text-sm text-surface-900">{result.filename}</p>
                       <p className="text-xs text-surface-500">
-                        {result.size ? formatBytes(result.size) : 'Ready for download'} • Saved to MediaVault
+                        {result.size ? formatBytes(result.size) : 'Ready for download'} • {result.isOffline ? 'Processed Offline' : 'Saved to MediaVault'}
                       </p>
                     </div>
                     {result.downloadUrl && (
                       <a
                         href={result.downloadUrl}
-                        download
+                        download={result.filename || true}
                         className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-600/20 transition-all cursor-pointer"
                       >
                         <Download className="w-4 h-4" />

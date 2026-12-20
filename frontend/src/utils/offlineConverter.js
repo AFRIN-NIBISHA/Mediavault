@@ -95,12 +95,22 @@ export async function convertImageOffline(file, targetFormat = 'png', options = 
   });
 }
 
+const PLAIN_TEXT_EXTENSIONS = ['txt', 'csv', 'tsv', 'json', 'md', 'xml', 'html', 'htm', 'log'];
+
 export async function convertTextDataOffline(file, targetFormat = 'txt') {
+  const sourceExt = (file?.name || '').split('.').pop()?.toLowerCase() || '';
+  if (!PLAIN_TEXT_EXTENSIONS.includes(sourceExt)) {
+    throw new Error(`Offline browser conversion does not support binary .${sourceExt || 'unknown'} files. Please ensure the backend server is running.`);
+  }
+
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Failed to read document locally.'));
     reader.onload = () => {
       const text = reader.result;
+      if (typeof text === 'string' && text.startsWith('%PDF-')) {
+        return reject(new Error('PDF files must be converted by the backend server to extract readable text.'));
+      }
       const baseName = file.name.replace(/\.[^/.]+$/, '');
       let outputText = text;
       let mime = 'text/plain';
