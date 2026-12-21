@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
 import { FileUploadModal } from '../files/FileUploadModal';
@@ -9,6 +9,7 @@ import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 
 export function AppLayout() {
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [newFolderModalOpen, setNewFolderModalOpen] = useState(false);
@@ -141,7 +142,7 @@ export function AppLayout() {
       </div>
 
       {/* Omnipresent AI Copilot Assistant Chatbox placed outside flex container */}
-      <AICopilotChatbox />
+      {location.pathname !== '/assistant' && <AICopilotChatbox />}
     </>
   );
 }

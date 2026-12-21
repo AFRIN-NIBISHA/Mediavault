@@ -530,7 +530,7 @@ export function VideoEditorPage() {
           <div className="lg:col-span-5">
             <div className="bg-white rounded-3xl border border-surface-200 shadow-sm p-5 space-y-5">
               {/* Tabs */}
-              <div className="flex flex-wrap gap-1.5 bg-surface-100 p-1.5 rounded-2xl">
+              <div className="grid grid-cols-3 gap-1.5 bg-surface-100 p-1.5 rounded-2xl">
                 {[
                   { id: 'trim', label: 'Trim', icon: Scissors },
                   { id: 'transform', label: 'Ratio', icon: Maximize2 },
@@ -544,7 +544,7 @@ export function VideoEditorPage() {
                     <button
                       key={t.id}
                       onClick={() => setActiveTab(t.id)}
-                      className={`flex-1 min-w-[68px] inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                      className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                         activeTab === t.id
                           ? 'bg-white text-purple-700 shadow-sm'
                           : 'text-surface-600 hover:text-surface-900'
