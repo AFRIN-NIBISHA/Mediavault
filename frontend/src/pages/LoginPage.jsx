@@ -42,16 +42,6 @@ export function LoginPage() {
     }
   };
 
-  const fillDemo = (userType) => {
-    if (userType === 'admin') {
-      setLoginInput('admin@mediavault.io');
-      setPassword('AdminPassword123!');
-    } else {
-      setLoginInput('user@mediavault.io');
-      setPassword('UserPassword123!');
-    }
-  };
-
   const handleForgotPassword = async (e) => {
     e.preventDefault();
     if (!forgotEmail) return;
@@ -108,31 +98,6 @@ export function LoginPage() {
             </div>
           )}
 
-          {/* Quick Demo Credentials */}
-          <div className="p-3.5 rounded-2xl bg-surface-50 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-surface-500">
-              Quick Demo Access
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemo('user')}
-                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-surface-700 text-xs font-semibold text-surface-800 dark:text-surface-200 hover:border-brand-500 border border-surface-200 dark:border-surface-600 shadow-subtle transition-all text-left"
-              >
-                Regular User
-                <span className="text-[10px] text-surface-400 block font-normal">user@mediavault.io</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('admin')}
-                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-surface-700 text-xs font-semibold text-surface-800 dark:text-surface-200 hover:border-brand-500 border border-surface-200 dark:border-surface-600 shadow-subtle transition-all text-left"
-              >
-                Administrator
-                <span className="text-[10px] text-surface-400 block font-normal">admin@mediavault.io</span>
-              </button>
-            </div>
-          </div>
-
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-wider mb-1.5">
@@ -145,7 +110,7 @@ export function LoginPage() {
                   required
                   value={loginInput}
                   onChange={(e) => setLoginInput(e.target.value)}
-                  placeholder="e.g. user@mediavault.io"
+                  placeholder="Enter your email or username"
                   className="w-full pl-10 pr-4 py-2.5 bg-surface-50 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 rounded-xl text-xs sm:text-sm text-surface-900 dark:text-surface-100 placeholder-surface-400 focus:outline-none focus:border-brand-500 transition-all"
                 />
               </div>

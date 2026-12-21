@@ -166,13 +166,6 @@ export function LandingPage() {
             </a>
           </div>
 
-          {/* Quick Demo Credentials pill */}
-          <div className="pt-4 text-xs text-surface-500 flex items-center justify-center gap-2">
-            <span>Demo accounts ready:</span>
-            <code className="bg-surface-200 dark:bg-surface-800 px-2 py-0.5 rounded font-mono">user@mediavault.io</code>
-            <span>or</span>
-            <code className="bg-surface-200 dark:bg-surface-800 px-2 py-0.5 rounded font-mono">admin@mediavault.io</code>
-          </div>
         </div>
 
         {/* Dashboard Preview Mockup */}

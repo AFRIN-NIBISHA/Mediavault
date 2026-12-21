@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   MessageSquare,
   Sparkles,
@@ -26,6 +27,11 @@ import {
   Trash2,
   RefreshCw,
   Volume2,
+  VolumeX,
+  Mic,
+  MicOff,
+  Square,
+  Palette,
   Music,
   Film,
   Archive
@@ -34,7 +40,55 @@ import api from '../../services/api';
 import { formatBytes } from '../../utils/formatters';
 import { convertImageOffline } from '../../utils/offlineConverter';
 
+function renderFormattedText(text = '') {
+  const lines = String(text || '').split('\n');
+  return lines.map((line, lineIdx) => {
+    const tokens = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+    const nodes = tokens.map((tok, i) => {
+      if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+        return (
+          <strong key={i} className="font-bold">
+            {tok.slice(2, -2)}
+          </strong>
+        );
+      }
+      if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
+        const inner = tok.slice(1, -1).replace(/^["'“”]+|["'“”]+$/g, '');
+        return (
+          <span key={i} className="font-medium text-purple-800">
+            {inner}
+          </span>
+        );
+      }
+      return tok.replace(/\*/g, '');
+    });
+
+    return (
+      <React.Fragment key={lineIdx}>
+        {nodes}
+        {lineIdx < lines.length - 1 && <br />}
+      </React.Fragment>
+    );
+  });
+}
+
+const VOICE_LANGUAGES = [
+  { id: 'en-IN', label: 'EN', full: 'English' },
+  { id: 'tanglish', label: 'Tanglish', full: 'Tanglish', speechCode: 'en-IN' },
+  { id: 'ta-IN', label: 'தமிழ்', full: 'Tamil' },
+  { id: 'hi-IN', label: 'हिन्दी', full: 'Hindi' },
+  { id: 'ml-IN', label: 'മലയാളം', full: 'Malayalam' },
+  { id: 'te-IN', label: 'తెలుగు', full: 'Telugu' }
+];
+
 const QUICK_ACTIONS = [
+  { label: '🚀 Tech Symposium (Dark)', prompt: 'Tech Symposium 2027 poster ready panni tha' },
+  { label: '☀️ Tech Symposium (Light)', prompt: 'Tech Symposium 2027 light theme poster ready panni tha' },
+  { label: '🎄 Christmas Poster', prompt: 'Christmas Day Celebration poster ready panni tha' },
+  { label: '☀️ Light Theme', prompt: 'Light theme ah mathu' },
+  { label: '🌙 Dark Theme', prompt: 'Dark theme ah mathu' },
+  { label: '✏️ Edit Title', prompt: "Title ah 'AI Hackathon 2027' nu mathu" },
+  { label: '🖼️ Square Size', prompt: 'Square size ah mathu' },
   { label: '🎙️ Txt to audio (MP3)', prompt: 'MediaVault digital asset management and universal converter. Txt to audio' },
   { label: '🎬 Video to GIF', prompt: 'Video-va animated GIF-ah mathu' },
   { label: '🎵 Extract Audio (MP3)', prompt: 'Extract audio from this video as MP3' },
@@ -52,6 +106,7 @@ const QUICK_ACTIONS = [
 ];
 
 export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
+  const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(initialOpen || standalone);
   const [isMaximized, setIsMaximized] = useState(standalone);
   const [inputMessage, setInputMessage] = useState('');
@@ -62,6 +117,18 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
   const [vaultLoading, setVaultLoading] = useState(false);
   const [vaultCategory, setVaultCategory] = useState('all');
 
+  // Voice Input (STT) & Voice Reply (TTS) — 6 Languages
+  const [voiceLang, setVoiceLang] = useState('en-IN'); // 'en-IN' | 'tanglish' | 'ta-IN' | 'hi-IN' | 'ml-IN' | 'te-IN'
+  const [isListening, setIsListening] = useState(false);
+  const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const [voiceNotice, setVoiceNotice] = useState('');
+  const recognitionRef = useRef(null);
+
+  // Active Poster State for multi-turn conversational editing
+  const [activePosterState, setActivePosterState] = useState(null);
+  const [activePosterTemplate, setActivePosterTemplate] = useState(null);
+
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
 
@@ -69,7 +136,7 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
     {
       id: 'welcome',
       sender: 'assistant',
-      text: `Vanakkam! Hello! I am your **MediaVault AI Copilot & Document Generator (like ChatGPT)**! 🤖✨\n\n**ChatGPT போல புதிய ஆவணங்களை உருவாக்கச் சொல்லலாம்:**\n• *"Resume ready panni tha PDF-la"* (Software Engineer Resume)\n• *"Cloud computing pathi project report Word-la create pannu"* (Word DOCX Report)\n• *"Monthly budget tracker Excel sheet ready panni kudu"* (Excel Spreadsheet)\n• *"AI technology pathi 5 slides presentation ready pannu"* (PPT Presentation)\n\n**அல்லது கோப்புகளை இணைத்து எடிட் செய்யச் சொல்லலாம்:**\n• *"Ithula last iruka rendu certificate um remove panni tha"* (PDF Page removal)\n• *"Itha transparent sticker ah mathu"* (Sticker creation)\n• *"Background remove pannu"* (Background cutout)\n• *"Word to PDF mathi kudu"* (Word to PDF)`,
+      text: `Vanakkam! Namaste! Namaskaram! Hello! 🤖✨\nI am your **MediaVault AI Copilot** — supporting **6 Languages**: English, Tanglish, தமிழ், हिन्दी, മലയാളം, and తెలుగు!\n\n**Create & Edit Posters (Dark / Light Themes):**\n• Tech Symposium 2027 poster ready panni tha\n• Tech Symposium 2027 पोस्टर बनाओ (Hindi)\n• Tech Symposium 2027 പോസ്റ്റർ ഉണ്ടാക്കൂ (Malayalam)\n• Tech Symposium 2027 పోస్టర్ చేయి (Telugu)\n• Light theme ah mathu / Dark theme ah mathu\n\n**Documents & Media Tools:**\n• Resume ready panni tha PDF-la\n• Project report Word-la create pannu\n• Background remove pannu, Transparent sticker, Word to PDF\n• Click the **Mic** icon to speak commands in any of the 6 languages!`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   ]);
@@ -83,6 +150,130 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
       scrollToBottom();
     }
   }, [messages, isOpen]);
+
+  // Cleanup speech synthesis & mic on unmount
+  useEffect(() => {
+    return () => {
+      try { recognitionRef.current?.stop(); } catch {}
+      try { window.speechSynthesis?.cancel(); } catch {}
+    };
+  }, []);
+
+  const cleanTextForSpeech = (text = '') =>
+    String(text)
+      .replace(/\*\*|\*/g, '')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const stopSpeaking = () => {
+    try { window.speechSynthesis?.cancel(); } catch {}
+    setSpeakingMsgId(null);
+  };
+
+  const speakText = (text, msgId = null) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setVoiceNotice('Voice playback is not supported in this browser.');
+      return;
+    }
+    const clean = cleanTextForSpeech(text);
+    if (!clean) return;
+
+    if (speakingMsgId && msgId && speakingMsgId === msgId) {
+      stopSpeaking();
+      return;
+    }
+
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(clean);
+      let speechLang = 'en-IN';
+      if (/[\u0B80-\u0BFF]/.test(clean)) speechLang = 'ta-IN';
+      else if (/[\u0D00-\u0D7F]/.test(clean)) speechLang = 'ml-IN';
+      else if (/[\u0C00-\u0C7F]/.test(clean)) speechLang = 'te-IN';
+      else if (/[\u0900-\u097F]/.test(clean)) speechLang = 'hi-IN';
+
+      utterance.lang = speechLang;
+      utterance.rate = 1.0;
+
+      const langPrefix = speechLang.slice(0, 2);
+      const voices = window.speechSynthesis.getVoices() || [];
+      const matchedVoice =
+        voices.find(v => v.lang?.toLowerCase() === speechLang.toLowerCase()) ||
+        voices.find(v => v.lang?.toLowerCase().startsWith(langPrefix)) ||
+        voices.find(v => v.lang?.toLowerCase().startsWith('en'));
+      if (matchedVoice) utterance.voice = matchedVoice;
+
+      utterance.onend = () => setSpeakingMsgId(null);
+      utterance.onerror = () => setSpeakingMsgId(null);
+      setSpeakingMsgId(msgId);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setSpeakingMsgId(null);
+    }
+  };
+
+  const toggleVoiceInput = () => {
+    if (isListening) {
+      try { recognitionRef.current?.stop(); } catch {}
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognition = typeof window !== 'undefined'
+      ? (window.SpeechRecognition || window.webkitSpeechRecognition)
+      : null;
+
+    if (!SpeechRecognition) {
+      setVoiceNotice('Voice input requires Chrome, Edge, or Safari with Web Speech API support.');
+      setTimeout(() => setVoiceNotice(''), 4000);
+      return;
+    }
+
+    try {
+      setVoiceNotice('');
+      const selectedVoiceObj = VOICE_LANGUAGES.find(l => l.id === voiceLang) || VOICE_LANGUAGES[0];
+      const recognition = new SpeechRecognition();
+      recognition.lang = selectedVoiceObj.speechCode || selectedVoiceObj.id;
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      const baseInput = inputMessage ? `${inputMessage.trim()} ` : '';
+
+      recognition.onstart = () => setIsListening(true);
+      recognition.onresult = (event) => {
+        let transcript = '';
+        for (let i = 0; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+        setInputMessage(`${baseInput}${transcript}`.trimStart());
+      };
+      recognition.onerror = (event) => {
+        setIsListening(false);
+        if (event.error === 'not-allowed') {
+          setVoiceNotice('Microphone permission denied. Please allow mic access in browser settings.');
+        } else if (event.error !== 'no-speech') {
+          setVoiceNotice(`Voice input error: ${event.error}`);
+        }
+        setTimeout(() => setVoiceNotice(''), 4000);
+      };
+      recognition.onend = () => setIsListening(false);
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      setVoiceNotice('Could not start microphone. Please try again.');
+    }
+  };
+
+  const handleOpenPosterInDesignStudio = (studioTemplate) => {
+    const tmpl = studioTemplate || activePosterTemplate;
+    if (!tmpl) return;
+    sessionStorage.setItem('active_studio_template', JSON.stringify(tmpl));
+    if (!standalone) setIsOpen(false);
+    navigate('/image-editor');
+  };
 
   // Load vault files for picker
   const loadVaultFiles = async () => {
@@ -165,6 +356,10 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
       const formData = new FormData();
       formData.append('message', msgText);
 
+      if (activePosterState) {
+        formData.append('posterState', JSON.stringify(activePosterState));
+      }
+
       if (currentAttachment?.type === 'local' && currentAttachment.file) {
         formData.append('file', currentAttachment.file);
       } else if (currentAttachment?.type === 'vault' && currentAttachment.fileId) {
@@ -188,22 +383,37 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
         outExt: res.data.outExt,
         size: res.data.size,
         metadata: res.data.metadata,
+        studioTemplate: res.data.studioTemplate || null,
+        posterState: res.data.posterState || null,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
 
       setMessages((prev) => [...prev, assistantReply]);
 
-      // If output is generated, offer to use it as the next active attachment
+      if (voiceReplyEnabled && res.data.reply) {
+        speakText(res.data.reply, assistantReply.id);
+      }
+
+      if (res.data.posterState) {
+        setActivePosterState(res.data.posterState);
+        if (res.data.studioTemplate) {
+          setActivePosterTemplate(res.data.studioTemplate);
+        }
+      }
+
+      // If output is generated (and not a poster edit flow), offer to use it as the next active attachment
       if (res.data.file) {
         window.dispatchEvent(new CustomEvent('files-uploaded'));
-        setAttachedFile({
-          type: 'vault',
-          fileId: res.data.file.id,
-          name: res.data.outFilename,
-          size: res.data.size,
-          category: res.data.file.file_category,
-          previewUrl: res.data.previewUrl || `/api/files/${res.data.file.id}/download`
-        });
+        if (!res.data.posterState) {
+          setAttachedFile({
+            type: 'vault',
+            fileId: res.data.file.id,
+            name: res.data.outFilename,
+            size: res.data.size,
+            category: res.data.file.file_category,
+            previewUrl: res.data.previewUrl || `/api/files/${res.data.file.id}/download`
+          });
+        }
       }
     } catch (err) {
       console.warn('AI Copilot network request failed, checking offline in-browser fallback:', err);
@@ -329,12 +539,27 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
                 <h3 className="font-bold text-xs sm:text-sm leading-tight truncate">MediaVault AI Copilot</h3>
               </div>
               <p className="text-[10px] sm:text-[11px] text-purple-200/90 leading-tight mt-0.5 truncate">
-                English • Tanglish • தமிழ் Voice & Text
+                EN • Tanglish • தமிழ் • हिन्दी • മലയാളം • తెలుగు
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => {
+                const next = !voiceReplyEnabled;
+                setVoiceReplyEnabled(next);
+                if (!next) stopSpeaking();
+              }}
+              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                voiceReplyEnabled
+                  ? 'bg-emerald-400/25 text-emerald-200 border border-emerald-300/40'
+                  : 'text-purple-200 hover:text-white hover:bg-white/10'
+              }`}
+              title={voiceReplyEnabled ? 'Voice replies ON (click to mute)' : 'Enable voice replies (TTS)'}
+            >
+              {voiceReplyEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
             {!standalone && (
               <button
                 onClick={() => setIsMaximized(!isMaximized)}
@@ -355,6 +580,58 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
             )}
           </div>
         </div>
+
+        {/* Active Poster Editing Bar */}
+        {activePosterState && (
+          <div className="px-4 py-2 bg-indigo-50/90 border-b border-indigo-100 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Palette className="w-4 h-4 text-indigo-600 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-bold text-indigo-950 truncate leading-tight">
+                  Editing Poster: {activePosterState.title}
+                </p>
+                <p className="text-[10px] text-indigo-600 truncate">
+                  {activePosterState.width}×{activePosterState.height} • Say "title mathu", "red theme podu", "date podu"
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleSendMessage('Light theme ah mathu')}
+                disabled={isProcessing}
+                className="px-2 py-1 rounded-lg bg-white hover:bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[10px] cursor-pointer"
+                title="Switch poster to Light Theme"
+              >
+                Light
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSendMessage('Dark theme ah mathu')}
+                disabled={isProcessing}
+                className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-[10px] cursor-pointer"
+                title="Switch poster to Dark Theme"
+              >
+                Dark
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenPosterInDesignStudio(activePosterTemplate)}
+                className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] cursor-pointer"
+              >
+                Canvas
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActivePosterState(null); setActivePosterTemplate(null); }}
+                className="p-1 rounded-md text-indigo-400 hover:text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                title="Stop editing this poster"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Attached Active File Bar (if any) */}
         {attachedFile && (
@@ -423,7 +700,9 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
                       </div>
                     )}
 
-                    <div className="whitespace-pre-wrap">{m.text}</div>
+                    <div className="leading-relaxed">
+                      {isUser ? m.text : renderFormattedText(m.text)}
+                    </div>
 
                     {/* Assistant Result Card (if operation generated output) */}
                     {!isUser && m.previewUrl && (
@@ -498,23 +777,55 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
                         )}
 
                         {/* Download & Action Buttons */}
-                        <div className="flex items-center gap-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
                           {m.downloadUrl && (
                             <a
                               href={m.downloadUrl}
-                              download
+                              download={m.outFilename || true}
                               className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition-colors shadow-sm cursor-pointer"
                             >
                               <Download className="w-3.5 h-3.5" />
                               Download File
                             </a>
                           )}
+                          {m.studioTemplate && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPosterInDesignStudio(m.studioTemplate)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-colors shadow-sm cursor-pointer"
+                            >
+                              <Palette className="w-3.5 h-3.5" />
+                              Edit in Design Studio
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}
                   </div>
 
-                  <span className="text-[10px] text-surface-400 px-1">{m.timestamp}</span>
+                  <div className="flex items-center gap-2 px-1">
+                    <span className="text-[10px] text-surface-400">{m.timestamp}</span>
+                    {!isUser && m.text && (
+                      <button
+                        type="button"
+                        onClick={() => speakText(m.text, m.id)}
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-surface-400 hover:text-purple-600 transition-colors cursor-pointer"
+                        title={speakingMsgId === m.id ? 'Stop speaking' : 'Listen to reply'}
+                      >
+                        {speakingMsgId === m.id ? (
+                          <>
+                            <Square className="w-2.5 h-2.5 fill-current text-purple-600" />
+                            <span className="text-purple-600">Stop</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3 h-3" />
+                            <span>Listen</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -546,10 +857,30 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
         </div>
 
         {/* Input Bar */}
-        <div className="p-3 bg-white border-t border-surface-200">
-          <div className="flex items-end gap-2 bg-surface-50 rounded-2xl p-2 border border-surface-200 focus-within:border-purple-500 focus-within:ring-2 focus-within:ring-purple-500/20 transition-all">
-            {/* Attachment buttons */}
-            <div className="flex items-center gap-1 pb-1">
+        <div className="p-3 bg-white border-t border-surface-200 space-y-1.5">
+          {(isListening || voiceNotice) && (
+            <div className={`flex items-center justify-between px-3 py-1.5 rounded-xl text-[11px] font-semibold ${
+              isListening
+                ? 'bg-red-50 text-red-700 border border-red-200'
+                : 'bg-amber-50 text-amber-800 border border-amber-200'
+            }`}>
+              <span className="flex items-center gap-2">
+                {isListening && <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />}
+                {isListening
+                  ? `Listening (${VOICE_LANGUAGES.find(l => l.id === voiceLang)?.label || 'EN'})... Speak now`
+                  : voiceNotice}
+              </span>
+              {isListening && (
+                <button type="button" onClick={toggleVoiceInput} className="underline cursor-pointer">
+                  Stop
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-end gap-1.5 bg-surface-50 rounded-2xl p-2 border border-surface-200 focus-within:border-purple-500 focus-within:ring-2 focus-within:ring-purple-500/20 transition-all">
+            {/* Attachment & Voice Language buttons */}
+            <div className="flex items-center gap-0.5 pb-1">
               <input
                 type="file"
                 ref={fileInputRef}
@@ -573,6 +904,17 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
               >
                 <FolderOpen className="w-4 h-4" />
               </button>
+              <select
+                value={voiceLang}
+                onChange={(e) => setVoiceLang(e.target.value)}
+                aria-label="Voice input language"
+                className="px-1.5 py-1 rounded-lg text-[10px] font-bold bg-surface-200/70 hover:bg-purple-100 text-surface-700 hover:text-purple-700 transition-colors cursor-pointer focus:outline-none max-w-[74px]"
+                title="Select voice & chat language (EN, Tanglish, தமிழ், हिन्दी, മലയാളം, తెలుగు)"
+              >
+                {VOICE_LANGUAGES.map((l) => (
+                  <option key={l.id} value={l.id}>{l.label}</option>
+                ))}
+              </select>
             </div>
 
             {/* Message input */}
@@ -580,10 +922,25 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="ChatGPT mathiri: 'Resume ready pannu PDF-la', 'Project report Word-la create pannu', 'Budget sheet Excel-la kudu'..."
+              placeholder="Type or click Mic: 'Poster ready pannu', 'Title mathu', 'Resume PDF-la tha'..."
               rows={1}
               className="flex-1 bg-transparent text-xs sm:text-sm text-surface-900 placeholder:text-surface-400 focus:outline-none resize-none max-h-24 py-1.5"
             />
+
+            {/* Voice Microphone button */}
+            <button
+              type="button"
+              onClick={toggleVoiceInput}
+              disabled={isProcessing}
+              className={`p-2 rounded-xl transition-all cursor-pointer shrink-0 ${
+                isListening
+                  ? 'bg-red-500 hover:bg-red-600 text-white animate-pulse shadow-md shadow-red-500/30'
+                  : 'bg-surface-200/80 hover:bg-purple-100 text-surface-700 hover:text-purple-700'
+              }`}
+              title={isListening ? 'Stop voice recording' : `Speak command (${VOICE_LANGUAGES.find(l => l.id === voiceLang)?.full || 'English'})`}
+            >
+              {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
 
             {/* Send button */}
             <button

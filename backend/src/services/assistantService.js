@@ -6,6 +6,7 @@ import * as aiService from './aiService.js';
 import * as pdfService from './pdfService.js';
 
 const TAMIL_NUMBERS = {
+  // English / Tamil / Tanglish
   'onnu': 1, 'oru': 1, 'one': 1, '1': 1, 'ஒன்று': 1, 'ஒரு': 1, 'first': 1, 'modhal': 1,
   'rendu': 2, 'irandu': 2, 'two': 2, '2': 2, 'இரண்டு': 2, 'second': 2, 'rendavathu': 2,
   'moonu': 3, 'moondru': 3, 'three': 3, '3': 3, 'மூன்று': 3, 'third': 3, 'moonavathu': 3,
@@ -15,7 +16,13 @@ const TAMIL_NUMBERS = {
   'ezhu': 7, 'seven': 7, '7': 7, 'ஏழு': 7, 'seventh': 7,
   'ettu': 8, 'eight': 8, '8': 8, 'எட்டு': 8, 'eighth': 8,
   'ombathu': 9, 'nine': 9, '9': 9, 'ஒன்பது': 9, 'ninth': 9,
-  'pathu': 10, 'ten': 10, '10': 10, 'பத்து': 10, 'tenth': 10
+  'pathu': 10, 'ten': 10, '10': 10, 'பத்து': 10, 'tenth': 10,
+  // Hindi
+  'एक': 1, 'पहला': 1, 'दो': 2, 'दूसरा': 2, 'तीन': 3, 'चार': 4, 'पांच': 5, 'पाँच': 5,
+  // Malayalam
+  'ഒന്ന്': 1, 'ആദ്യ': 1, 'രണ്ട്': 2, 'രണ്ടു': 2, 'മൂന്ന്': 3, 'നാല്': 4, 'അഞ്ച്': 5,
+  // Telugu
+  'ఒకటి': 1, 'మొదటి': 1, 'రెండు': 2, 'మూడు': 3, 'నాలుగు': 4, 'ఐదు': 5
 };
 
 export function extractNumberFromText(text = '') {
@@ -29,20 +36,21 @@ export function extractNumberFromText(text = '') {
 }
 
 /**
- * Detect language of input message (tanglish, tamil, or english)
+ * Detect language of input message (tamil, hindi, malayalam, telugu, tanglish, or english)
  */
 export function detectLanguage(text = '') {
-  const lower = text.toLowerCase().trim();
-  if (/[\u0B80-\u0BFF]/.test(text)) {
-    return 'tamil';
-  }
+  const lower = String(text || '').toLowerCase().trim();
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'tamil';
+  if (/[\u0D00-\u0D7F]/.test(text)) return 'malayalam';
+  if (/[\u0C00-\u0C7F]/.test(text)) return 'telugu';
+  if (/[\u0900-\u097F]/.test(text)) return 'hindi';
 
   const tanglishMarkers = [
-    'pannu', 'mathu', 'kudu', 'tha', 'thanga', 'kora', 'ethu', 'thirupu',
+    'pannu', 'mathu', 'maathu', 'kudu', 'tha', 'thanga', 'kora', 'ethu', 'thirupu',
     'suthu', 'panni', 'podu', 'edukalam', 'venum', 'aaku', 'aahuthu',
     'itha', 'ithula', 'unga', 'enaku', 'enna', 'apdi', 'epdi', 'seri',
     'mudiyum', 'neekku', 'thooku', 'velicham', 'karupu', 'vellai', 'rendu',
-    'onnu', 'moonu', 'naalu', 'anju', 'last', 'iruka', 'mattum'
+    'onnu', 'moonu', 'naalu', 'anju', 'iruka', 'mattum', 'nalla', 'vanakkam'
   ];
 
   const words = lower.split(/[\s,?.!]+/);
@@ -74,7 +82,11 @@ export function parseIntent(message = '', fileMeta = {}) {
     lower.includes('sheets') ||
     lower.includes('pakka') ||
     lower.includes('பக்கம்') ||
-    lower.includes('சான்றிதழ்');
+    lower.includes('சான்றிதழ்') ||
+    lower.includes('पेज') ||
+    lower.includes('पृष्ठ') ||
+    lower.includes('പേജ്') ||
+    lower.includes('పేజీ');
 
   const hasRemoveKeywords =
     lower.includes('remove') ||
@@ -84,20 +96,31 @@ export function parseIntent(message = '', fileMeta = {}) {
     lower.includes('kora') ||
     lower.includes('erase') ||
     lower.includes('cut') ||
-    lower.includes('நீக்கு');
+    lower.includes('நீக்கு') ||
+    lower.includes('हटा') ||
+    lower.includes('നീക്ക') ||
+    lower.includes('తొలగించ');
 
   const hasLastKeywords =
     lower.includes('last') ||
     lower.includes('kadaisi') ||
     lower.includes('pinnala') ||
     lower.includes('final') ||
-    lower.includes('கடைசி');
+    lower.includes('கடைசி') ||
+    lower.includes('आखिरी') ||
+    lower.includes('अंतिम') ||
+    lower.includes('അവസാന') ||
+    lower.includes('చివరి');
 
   const hasFirstKeywords =
     lower.includes('first') ||
     lower.includes('modhal') ||
     lower.includes('munnala') ||
-    lower.includes('முதல்');
+    lower.includes('முதல்') ||
+    lower.includes('पहला') ||
+    lower.includes('प्रथम') ||
+    lower.includes('ആദ്യ') ||
+    lower.includes('మొదటి');
 
   // 1. SMART UTILITIES & SPECIALIZED STUDIO INTENTS (Checked first to prevent format shadowing)
 
@@ -109,13 +132,17 @@ export function parseIntent(message = '', fileMeta = {}) {
       lower.includes('size reduce') ||
       lower.includes('size kora') ||
       lower.includes('chinnatha mathu') ||
-      lower.includes('சுருக்கு')
+      lower.includes('சுருக்கு') ||
+      lower.includes('कंप्रेस') ||
+      lower.includes('कम करो') ||
+      lower.includes('ചുരുക്ക') ||
+      lower.includes('కుదించ')
     )
   ) {
     intent = 'compress';
   }
   // B. WATERMARK
-  else if (intent === 'general_chat' && (lower.includes('watermark') || lower.includes('வாட்டர்மார்க்'))) {
+  else if (intent === 'general_chat' && (lower.includes('watermark') || lower.includes('வாட்டர்மார்க்') || lower.includes('वॉटरमार्क') || lower.includes('വാട്ടർമാർക്ക്') || lower.includes('వాటర్‌మార్క్'))) {
     intent = 'watermark';
     const match = message.match(/["']([^"']+)["']/) || message.match(/watermark\s+([A-Za-z0-9_-]+)/i);
     params.text = match ? match[1] : 'CONFIDENTIAL';
@@ -129,7 +156,10 @@ export function parseIntent(message = '', fileMeta = {}) {
       lower.includes('text extract') ||
       lower.includes('eluthu edukalam') ||
       lower.includes('read text') ||
-      lower.includes('எழுத்து')
+      lower.includes('எழுத்து') ||
+      lower.includes('टेक्स्ट निकाल') ||
+      lower.includes('ടെക്സ്റ്റ് എടു') ||
+      lower.includes('టెక్స్ట్ తీయ')
     )
   ) {
     intent = 'ocr';
@@ -194,7 +224,7 @@ export function parseIntent(message = '', fileMeta = {}) {
   // H. STICKER INTENTS
   else if (
     intent === 'general_chat' &&
-    (lower.includes('sticker') || lower.includes('ஸ்டிக்கர்') || lower.includes('stiker'))
+    (lower.includes('sticker') || lower.includes('ஸ்டிக்கர்') || lower.includes('stiker') || lower.includes('स्टिकर') || lower.includes('സ്റ്റിക്കർ') || lower.includes('స్టిక్కర్'))
   ) {
     intent = 'sticker';
     targetFormat = 'webp';
@@ -211,6 +241,9 @@ export function parseIntent(message = '', fileMeta = {}) {
       lower.includes('pinnani neekku') ||
       lower.includes('bg thooku') ||
       lower.includes('பின்னணி') ||
+      lower.includes('बैकग्राउंड हटा') ||
+      lower.includes('പശ്ചാത്തലം നീക്ക') ||
+      lower.includes('బ్యాక్‌గ్రౌండ్ తొలగించ') ||
       lower.includes('transparent aaku') ||
       lower.includes('transparent mathu')
     )
@@ -836,6 +869,69 @@ export function buildAssistantResponse(parsed, actionResult) {
       return `அற்புதம்! உங்கள் ஆடியோ கோப்பு வெற்றிகரமாக உரை வடிவத்திற்கு (Transcript - ${actionResult.outExt.toUpperCase()}) மாற்றப்பட்டது. துல்லியமான நேரக் குறிப்புகள் (Timestamps) மற்றும் வசனங்களுடன் தயாராக உள்ளது! 🎙️📄✨`;
     }
     return `முடிந்தது! நீங்கள் கோரிய "${op}" செயல்பாடு வெற்றிகரமாக முடிக்கப்பட்டது. உங்கள் கோப்பைக் கீழே இருந்து பதிவிறக்கிக் கொள்ளலாம்! 🌟✨`;
+  } else if (language === 'hindi') {
+    if (intent === 'pdf_pages') {
+      return `हो गया! आपके PDF से चयनित पृष्ठ सफलतापूर्वक हटा दिए गए हैं। अब कुल ${actionResult.metadata?.remainingPages} पृष्ठ हैं। नीचे प्रीव्यू देखें और डाउनलोड करें! 📄✨`;
+    } else if (intent === 'sticker') {
+      return `शानदार! आपकी फोटो को 512×512 पारदर्शी (Transparent) स्टिकर में बदल दिया गया है। नीचे प्रीव्यू देखें और डाउनलोड करें! ✨`;
+    } else if (intent === 'remove_bg') {
+      return `आपकी इमेज का बैकग्राउंड साफ-सुथरा हटा दिया गया है! पारदर्शी PNG डाउनलोड के लिए तैयार है। ✂️✨`;
+    } else if (intent === 'convert_format') {
+      return `बढ़िया! आपकी फ़ाइल सफलतापूर्वक ${actionResult.outExt.toUpperCase()} फ़ॉर्मेट में बदल गई है। नीचे से डाउनलोड करें! 📄✨`;
+    } else if (intent === 'reverse_gif') {
+      return `आपका GIF एनीमेशन सफलतापूर्वक रिवर्स हो गया है! नीचे प्रीव्यू देखें और डाउनलोड करें। 🎬🔄✨`;
+    } else if (intent === 'excel_dedup') {
+      return `आपकी Excel शीट से ${actionResult.metadata?.duplicatesRemoved || 0} डुप्लिकेट पंक्तियाँ हटा दी गई हैं! 📊✨`;
+    } else if (intent === 'create_zip') {
+      return `आपकी फ़ाइल को सफलतापूर्वक ZIP आर्काइव में पैक कर दिया गया है! 📦✨`;
+    } else if (intent === 'extract_zip') {
+      return `ZIP आर्काइव की सभी फ़ाइलें सफलतापूर्वक एक्सट्रैक्ट कर ली गई हैं! 📦📂✨`;
+    } else if (intent === 'audio_to_transcript') {
+      return `आपका ऑडियो सफलतापूर्वक ट्रांसक्रिप्ट (${actionResult.outExt.toUpperCase()}) में बदल दिया गया है! 🎙️📄✨`;
+    }
+    return `हो गया! आपका अनुरोध "${op}" सफलतापूर्वक पूरा हो गया। नीचे से अपनी फ़ाइल डाउनलोड करें! 🌟✨`;
+  } else if (language === 'malayalam') {
+    if (intent === 'pdf_pages') {
+      return `പൂർത്തിയായി! നിങ്ങളുടെ PDF-ൽ നിന്ന് തിരഞ്ഞെടുത്ത പേജുകൾ വിജയകരമായി നീക്കം ചെയ്തു. ഇപ്പോൾ ${actionResult.metadata?.remainingPages} പേജുകൾ ഉണ്ട്. താഴെ നിന്ന് ഡൗൺലോഡ് ചെയ്യാം! 📄✨`;
+    } else if (intent === 'sticker') {
+      return `സൂപ്പർ! നിങ്ങളുടെ ഫോട്ടോ 512×512 സുതാര്യമായ (Transparent) സ്റ്റിക്കർ ആക്കി മാറ്റി! താഴെ പ്രിവ്യൂ കണ്ട് ഡൗൺലോഡ് ചെയ്യൂ! ✨`;
+    } else if (intent === 'remove_bg') {
+      return `നിങ്ങളുടെ ചിത്രത്തിന്റെ പശ്ചാത്തലം (Background) വിജയകരമായി നീക്കം ചെയ്തു! സുതാര്യമായ PNG തയ്യാർ. ✂️✨`;
+    } else if (intent === 'convert_format') {
+      return `വിജയം! നിങ്ങളുടെ ഫയൽ ${actionResult.outExt.toUpperCase()} ഫോർമാറ്റിലേക്ക് മാറ്റിയിരിക്കുന്നു. താഴെ നിന്ന് ഡൗൺലോഡ് ചെയ്യാം! 📄✨`;
+    } else if (intent === 'reverse_gif') {
+      return `നിങ്ങളുടെ GIF ആനിമേഷൻ വിജയകരമായി റിവേഴ്‌സ് ചെയ്തു! 🎬🔄✨`;
+    } else if (intent === 'excel_dedup') {
+      return `നിങ്ങളുടെ Excel ഷീറ്റിൽ നിന്ന് ${actionResult.metadata?.duplicatesRemoved || 0} ഡ്യൂപ്ലിക്കേറ്റ് വരികൾ നീക്കം ചെയ്തു! 📊✨`;
+    } else if (intent === 'create_zip') {
+      return `നിങ്ങളുടെ ഫയൽ വിജയകരമായി ZIP ആർക്കൈവാക്കി മാറ്റി! 📦✨`;
+    } else if (intent === 'extract_zip') {
+      return `ZIP ആർക്കൈവിലെ ഫയലുകൾ വിജയകരമായി എക്‌സ്‌ട്രാക്റ്റ് ചെയ്തു! 📦📂✨`;
+    } else if (intent === 'audio_to_transcript') {
+      return `നിങ്ങളുടെ ഓഡിയോ വിജയകരമായി ട്രാൻസ്ക്രിപ്റ്റ് (${actionResult.outExt.toUpperCase()}) ആക്കി മാറ്റി! 🎙️📄✨`;
+    }
+    return `പൂർത്തിയായി! "${op}" വിജയകരമായി പൂർത്തിയാക്കി. താഴെ നിന്ന് ഫയൽ ഡൗൺലോഡ് ചെയ്യാം! 🌟✨`;
+  } else if (language === 'telugu') {
+    if (intent === 'pdf_pages') {
+      return `పూర్తయింది! మీ PDF నుండి ఎంచుకున్న పేజీలు విజయవంతంగా తొలగించబడ్డాయి. ఇప్పుడు ${actionResult.metadata?.remainingPages} పేజీలు ఉన్నాయి. క్రింద నుండి డౌన్‌లోడ్ చేసుకోండి! 📄✨`;
+    } else if (intent === 'sticker') {
+      return `సూపర్! మీ ఫోటోను 512×512 పారదర్శక (Transparent) స్టిక్కర్‌గా మార్చాను! క్రింద ప్రివ్యూ చూసి డౌన్‌లోడ్ చేసుకోండి! ✨`;
+    } else if (intent === 'remove_bg') {
+      return `మీ చిత్రం యొక్క బ్యాక్‌గ్రౌండ్ విజయవంతంగా తొలగించబడింది! పారదర్శక PNG సిద్ధంగా ఉంది. ✂️✨`;
+    } else if (intent === 'convert_format') {
+      return `అద్భుతం! మీ ఫైల్ విజయవంతంగా ${actionResult.outExt.toUpperCase()} ఫార్మాట్‌కు మార్చబడింది. క్రింద నుండి డౌన్‌లోడ్ చేసుకోండి! 📄✨`;
+    } else if (intent === 'reverse_gif') {
+      return `మీ GIF యానిమేషన్ విజయవంతంగా రివర్స్ చేయబడింది! 🎬🔄✨`;
+    } else if (intent === 'excel_dedup') {
+      return `మీ Excel షీట్ నుండి ${actionResult.metadata?.duplicatesRemoved || 0} డూప్లికేట్ వరుసలు తొలగించబడ్డాయి! 📊✨`;
+    } else if (intent === 'create_zip') {
+      return `మీ ఫైల్ విజయవంతంగా ZIP ఆర్కైవ్‌గా ప్యాక్ చేయబడింది! 📦✨`;
+    } else if (intent === 'extract_zip') {
+      return `ZIP ఆర్కైవ్‌లోని ఫైళ్లు విజయవంతంగా ఎక్స్‌ట్రాక్ట్ చేయబడ్డాయి! 📦📂✨`;
+    } else if (intent === 'audio_to_transcript') {
+      return `మీ ఆడియో విజయవంతంగా ట్రాన్స్‌క్రిప్ట్ (${actionResult.outExt.toUpperCase()}) గా మార్చబడింది! 🎙️📄✨`;
+    }
+    return `పూర్తయింది! "${op}" విజయవంతంగా పూర్తయింది. క్రింద నుండి మీ ఫైల్‌ను డౌన్‌లోడ్ చేసుకోండి! 🌟✨`;
   } else {
     // English
     if (intent === 'pdf_pages') {

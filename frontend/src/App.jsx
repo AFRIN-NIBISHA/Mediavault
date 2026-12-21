@@ -15,6 +15,7 @@ import { AllFilesPage } from './pages/AllFilesPage';
 import { UniversalConverterPage } from './pages/UniversalConverterPage';
 import { PhotoToolkitPage } from './pages/PhotoToolkitPage';
 import { ImageEditorPage } from './pages/ImageEditorPage';
+import { VideoEditorPage } from './pages/VideoEditorPage';
 import { AIPhotoStudioPage } from './pages/AIPhotoStudioPage';
 import { DesignStudioPage } from './pages/DesignStudioPage';
 import { AIAssistantPage } from './pages/AIAssistantPage';
@@ -83,6 +84,7 @@ export function App() {
         <Route path="/photo-toolkit" element={<PhotoToolkitPage />} />
         <Route path="/image-editor" element={<ImageEditorPage />} />
         <Route path="/photo-studio" element={<ImageEditorPage />} />
+        <Route path="/video-editor" element={<VideoEditorPage />} />
         <Route path="/ai-studio" element={<AIPhotoStudioPage />} />
         <Route path="/design-studio" element={<DesignStudioPage />} />
         <Route path="/file-toolkit" element={<FileToolkitPage />} />

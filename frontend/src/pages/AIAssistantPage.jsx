@@ -17,7 +17,7 @@ export function AIAssistantPage() {
             MediaVault AI Assistant
           </h1>
           <p className="text-sm sm:text-base text-purple-100/90 leading-relaxed">
-            Attach any photo, document, spreadsheet, or sticker and talk to the AI in English, Tanglish, or தமிழ். The assistant understands your instructions and immediately performs the edits!
+            Type or speak using the microphone in English, Tanglish, தமிழ், हिन्दी, മലയാളം, or తెలుగు! Create and edit Light/Dark posters conversationally, open them in Design Studio, listen to voice replies, generate documents, or edit attached media files instantly.
           </p>
         </div>
       </div>

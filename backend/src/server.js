@@ -27,6 +27,7 @@ import aiStudioRoutes from './routes/aiStudioRoutes.js';
 import photoStudioRoutes from './routes/photoStudioRoutes.js';
 import conversionRoutes from './routes/conversionRoutes.js';
 import assistantRoutes from './routes/assistantRoutes.js';
+import videoRoutes from './routes/videoRoutes.js';
 
 dotenv.config();
 
@@ -81,6 +82,7 @@ app.use('/api/ai', aiStudioRoutes);
 app.use('/api/studio', photoStudioRoutes);
 app.use('/api/converter', conversionRoutes);
 app.use('/api/assistant', assistantRoutes);
+app.use('/api/video', videoRoutes);
 
 // Error Handling Middleware
 app.use(errorHandler);

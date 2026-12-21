@@ -5,6 +5,7 @@ import { saveBufferAsMediaVaultFile } from '../utils/vaultFileSaver.js';
 import * as assistantService from '../services/assistantService.js';
 import * as docGenService from '../services/docGenService.js';
 import * as conversionService from '../services/conversionService.js';
+import * as posterService from '../services/posterService.js';
 
 export async function handleAssistantChat(req, res, next) {
   try {
@@ -36,6 +37,147 @@ export async function handleAssistantChat(req, res, next) {
 
     const lang = assistantService.detectLanguage(message);
 
+    // Parse active poster state if sent by client for multi-turn poster editing
+    let existingPosterState = null;
+    if (req.body.posterState) {
+      try {
+        existingPosterState = typeof req.body.posterState === 'string'
+          ? JSON.parse(req.body.posterState)
+          : req.body.posterState;
+      } catch {
+        existingPosterState = null;
+      }
+    }
+
+    // 0. CHECK FIRST: AI Poster Creation & Multi-Turn Conversational Editing
+    const hasAttachedImage = Boolean(
+      inputPath &&
+      fs.existsSync(inputPath) &&
+      ['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp'].includes(ext)
+    );
+    if (posterService.isPosterRequest(message, Boolean(existingPosterState), hasAttachedImage)) {
+      const wantsFreshPoster = posterService.isNewPosterCreation(message, Boolean(existingPosterState));
+      const keepOldLogo = !wantsFreshPoster || /\b(same\s+logo|keep\s+logo|previous\s+logo)\b/i.test(message);
+
+      let imageInfo = null;
+      if (hasAttachedImage) {
+        const usageMode = posterService.detectImageUsageMode(message, wantsFreshPoster ? null : existingPosterState);
+        let persistedFileId = fileId || null;
+
+        // Persist directly-uploaded logo/bg into Vault so it survives follow-up poster edits
+        if (!persistedFileId && req.file?.path && fs.existsSync(req.file.path)) {
+          try {
+            const imgBuf = fs.readFileSync(req.file.path);
+            const savedAsset = await saveBufferAsMediaVaultFile(
+              userId,
+              imgBuf,
+              req.file.originalname || `poster-${usageMode}.png`,
+              { summary: `AI Poster ${usageMode === 'logo' ? 'Logo' : 'Background'} Asset` }
+            );
+            persistedFileId = savedAsset.id;
+          } catch (persistErr) {
+            console.warn('Could not persist poster image asset:', persistErr.message);
+          }
+        }
+
+        imageInfo = { filePath: inputPath, fileId: persistedFileId, mode: usageMode };
+      }
+
+      // Hydrate previously saved logo & background only when editing the active poster
+      const hydratedState = (!wantsFreshPoster && existingPosterState) ? { ...existingPosterState } : null;
+      if (hydratedState?.logoFileId && keepOldLogo && (!imageInfo || imageInfo.mode !== 'logo')) {
+        const logoRes = await query('SELECT file_path FROM files WHERE id = $1 AND user_id = $2', [hydratedState.logoFileId, userId]);
+        if (logoRes.rows.length > 0 && fs.existsSync(logoRes.rows[0].file_path)) {
+          hydratedState.logoImagePath = logoRes.rows[0].file_path;
+        }
+      }
+      if (hydratedState?.bgFileId && (!imageInfo || imageInfo.mode !== 'background')) {
+        const bgRes = await query('SELECT file_path FROM files WHERE id = $1 AND user_id = $2', [hydratedState.bgFileId, userId]);
+        if (bgRes.rows.length > 0 && fs.existsSync(bgRes.rows[0].file_path)) {
+          hydratedState.bgImagePath = bgRes.rows[0].file_path;
+        }
+      }
+
+      const { state: nextPosterState, changes, isEditing } = posterService.buildOrEditPosterState(
+        message,
+        hydratedState,
+        imageInfo
+      );
+
+      const rendered = await posterService.renderPoster(nextPosterState, uploadDir);
+      const outputBuffer = fs.readFileSync(rendered.outputPath);
+      try {
+        fs.unlinkSync(rendered.outputPath);
+      } catch {
+        // Ignore cleanup error
+      }
+
+      const safeSummary = `AI Poster Studio: ${isEditing ? 'Edited' : 'Created'} "${nextPosterState.title}"`.substring(0, 240);
+      const savedFile = await saveBufferAsMediaVaultFile(
+        userId,
+        outputBuffer,
+        rendered.outFilename,
+        { summary: safeSummary }
+      );
+
+      const previewUrl = `data:image/png;base64,${outputBuffer.toString('base64')}`;
+      const changeSummary = changes.length > 0 ? changes.join(' • ') : 'Rendered poster';
+
+      let reply = '';
+      if (lang === 'tanglish') {
+        reply = isEditing
+          ? `Super! Unga poster-ah successfully update panniten (${changeSummary})! Innum title, subtitle, date, venue, theme/color (red/blue/gold/emerald/sunset/minimal), size (square/landscape/portrait) mathanum na direct-ah sollunga — illa "Edit in Design Studio" click panni Konva canvas-la drag/edit pannikalam! 🎨✨`
+          : `Kandippa! Unga "${nextPosterState.title}" poster-ah ${rendered.themeName} theme-la (${rendered.width}×${rendered.height}) ready panniten! Title, date, venue, color/theme, button text, background photo ellamae chat-laye edit pannalam — illa "Edit in Design Studio" click panni layers edit pannikalam! 🎨✨`;
+      } else if (lang === 'tamil') {
+        reply = isEditing
+          ? `அற்புதம்! உங்கள் போஸ்டர் வெற்றிகரமாகத் திருத்தப்பட்டது (${changeSummary})! மேலும் தலைப்பு, தேதி, இடம், நிறம் அல்லது அளவை மாற்ற இங்கேயே கூறலாம் — அல்லது "Edit in Design Studio" மூலம் கான்வாஸில் திருத்தலாம்! 🎨✨`
+          : `நிச்சயமாக! உங்கள் "${nextPosterState.title}" போஸ்டரை ${rendered.themeName} தீமில் (${rendered.width}×${rendered.height}) தயார் செய்துவிட்டேன்! தலைப்பு, நிறம், தேதி, இடம் ஆகியவற்றை இங்கேயே உரையாடல் மூலம் மாற்றலாம்! 🎨✨`;
+      } else if (lang === 'hindi') {
+        reply = isEditing
+          ? `बढ़िया! आपका पोस्टर सफलतापूर्वक अपडेट हो गया (${changeSummary})! शीर्षक, तारीख, स्थान, थीम (light/dark/red/blue/gold) या आकार बदलने के लिए यहीं बताएं — या "Edit in Design Studio" पर क्लिक करें! 🎨✨`
+          : `आपका "${nextPosterState.title}" पोस्टर ${rendered.themeName} थीम (${rendered.width}×${rendered.height}) में तैयार है! शीर्षक, तारीख, स्थान, रंग या साइज बदलने के लिए चैट में लिखें या बोलें! 🎨✨`;
+      } else if (lang === 'malayalam') {
+        reply = isEditing
+          ? `സൂപ്പർ! നിങ്ങളുടെ പോസ്റ്റർ വിജയകരമായി അപ്‌ഡേറ്റ് ചെയ്തു (${changeSummary})! ശീർഷകം, തീയതി, സ്ഥലം, തീം (light/dark) അല്ലെങ്കിൽ സൈസ് മാറ്റാൻ ഇവിടെ ചോദിക്കാം — അല്ലെങ്കിൽ "Edit in Design Studio" ക്ലിക്ക് ചെയ്യാം! 🎨✨`
+          : `നിങ്ങളുടെ "${nextPosterState.title}" പോസ്റ്റർ ${rendered.themeName} തീമിൽ (${rendered.width}×${rendered.height}) തയ്യാറാണ്! മാറ്റങ്ങൾക്കായി ഇവിടെ ടൈപ്പ് ചെയ്യുകയോ സംസാരിക്കുകയോ ചെയ്യൂ! 🎨✨`;
+      } else if (lang === 'telugu') {
+        reply = isEditing
+          ? `అద్భుతం! మీ పోస్టర్ విజయవంతంగా అప్‌డేట్ చేయబడింది (${changeSummary})! శీర్షిక, తేదీ, వేదిక, థీమ్ (light/dark) లేదా సైజ్ మార్చడానికి ఇక్కడే చెప్పండి — లేదా "Edit in Design Studio" క్లిక్ చేయండి! 🎨✨`
+          : `మీ "${nextPosterState.title}" పోస్టర్ ${rendered.themeName} థీమ్‌లో (${rendered.width}×${rendered.height}) సిద్ధంగా ఉంది! మార్పుల కోసం ఇక్కడ టైప్ చేయండి లేదా మైక్ ద్వారా చెప్పండి! 🎨✨`;
+      } else {
+        reply = isEditing
+          ? `Done! I updated your poster (${changeSummary}). Keep chatting to change the title, subtitle, date, venue, badge, button text, theme (crimson/royal/emerald/sunset/ocean/neon/minimal), or size — or click "Edit in Design Studio" to fine-tune layers visually! 🎨✨`
+          : `Your "${nextPosterState.title}" poster is ready in ${rendered.themeName} (${rendered.width}×${rendered.height})! Tell me any edits right here (e.g., "Change title to ...", "Switch to gold theme", "Change date to 28 Jan") or click "Edit in Design Studio" to customize every layer! 🎨✨`;
+      }
+
+      // Remove server file paths before returning state to browser
+      const safePosterState = { ...nextPosterState };
+      if (safePosterState.bgImagePath) safePosterState.hasBgImage = true;
+      if (safePosterState.logoImagePath) safePosterState.hasLogoImage = true;
+      delete safePosterState.bgImagePath;
+      delete safePosterState.logoImagePath;
+
+      return res.json({
+        success: true,
+        reply,
+        operation: isEditing ? 'AI Poster Updated' : 'AI Poster Created',
+        file: savedFile,
+        downloadUrl: `/api/files/${savedFile.id}/download`,
+        previewUrl,
+        outFilename: rendered.outFilename,
+        outExt: 'png',
+        size: outputBuffer.length,
+        posterState: safePosterState,
+        studioTemplate: rendered.studioTemplate,
+        metadata: {
+          theme: rendered.themeName,
+          width: rendered.width,
+          height: rendered.height,
+          changes
+        }
+      });
+    }
+
     // 0. CHECK FIRST: Text to Audio (TTS) Request
     const lowerMsg = message.toLowerCase().trim();
     const isTtsRequest =
@@ -57,7 +199,11 @@ export async function handleAssistantChat(req, res, next) {
       lowerMsg.includes('read aloud') ||
       lowerMsg.includes('audio generate') ||
       lowerMsg.includes('ஆடியோவாக மாற்று') ||
-      lowerMsg.includes('குரலாக மாற்று');
+      lowerMsg.includes('குரலாக மாற்று') ||
+      lowerMsg.includes('ऑडियो में बदलो') ||
+      lowerMsg.includes('आवाज में बदलो') ||
+      lowerMsg.includes('ഓഡിയോ ആക്ക') ||
+      lowerMsg.includes('ఆడియోగా మార్చు');
 
     if (isTtsRequest) {
       let textToSpeak = message;
@@ -94,8 +240,9 @@ export async function handleAssistantChat(req, res, next) {
       const outFilename = `narration-${timestamp}.mp3`;
       const outputPath = path.join(uploadDir, outFilename);
 
+      const ttsLangMap = { tamil: 'ta', hindi: 'hi', malayalam: 'ml', telugu: 'te' };
       await conversionService.convertTextToAudio(textToSpeak, outputPath, {
-        language: lang === 'tamil' ? 'ta' : (lang === 'hindi' ? 'hi' : 'en')
+        language: ttsLangMap[lang] || 'en'
       });
 
       const outputBuffer = fs.readFileSync(outputPath);
@@ -112,6 +259,12 @@ export async function handleAssistantChat(req, res, next) {
         reply = `Super! Neenga kudutha text-ah natural voice MP3 audio-va successfully convert panniten! Keela player-la direct-ah kettu download pannikonga! 🎙️🔊✨`;
       } else if (lang === 'tamil') {
         reply = `அற்புதம்! நீங்கள் அளித்த உரை வெற்றிகரமாக இயற்கை குரல் MP3 ஆடியோவாக மாற்றப்பட்டது! கீழே உள்ள பிளேயரில் நேரடியாகக் கேட்டுப் பதிவிறக்கிக் கொள்ளலாம்! 🎙️🔊✨`;
+      } else if (lang === 'hindi') {
+        reply = `शानदार! आपका टेक्स्ट सफलतापूर्वक MP3 वॉइस ऑडियो में बदल दिया गया है! नीचे प्लेयर में सुनें और डाउनलोड करें! 🎙️🔊✨`;
+      } else if (lang === 'malayalam') {
+        reply = `സൂപ്പർ! നിങ്ങളുടെ ടെക്സ്റ്റ് വിജയകരമായി MP3 ഓഡിയോ ആയി മാറ്റി! താഴെയുള്ള പ്ലെയറിൽ കേട്ട് ഡൗൺലോഡ് ചെയ്യൂ! 🎙️🔊✨`;
+      } else if (lang === 'telugu') {
+        reply = `అద్భుతం! మీ టెక్స్ట్ విజయవంతంగా MP3 ఆడియోగా మార్చబడింది! క్రింది ప్లేయర్‌లో విని డౌన్‌లోడ్ చేసుకోండి! 🎙️🔊✨`;
       } else {
         reply = `I've successfully converted your text into a spoken MP3 audio narration! You can play it directly below or download it. 🎙️🔊✨`;
       }
@@ -208,6 +361,12 @@ export async function handleAssistantChat(req, res, next) {
         } else {
           reply = `நிச்சயமாக! நீங்கள் கேட்ட "${genResult.topic}" ஆவணத்தை ${genResult.outExt.toUpperCase()} வடிவத்தில் வெற்றிகரமாகத் தயார் செய்துவிட்டேன்! இதில் முறையான தலைப்புகள், கட்டமைப்புகள் மற்றும் அட்டவணைகள் சேர்க்கப்பட்டுள்ளன. கீழே உள்ள கார்டிலிருந்து பதிவிறக்கிக் கொள்ளலாம்! 📄✨`;
         }
+      } else if (lang === 'hindi') {
+        reply = `बढ़िया! आपका "${genResult.topic}" दस्तावेज़ ${genResult.outExt.toUpperCase()} फ़ॉर्मेट में सफलतापूर्वक तैयार कर दिया गया है! नीचे दिए गए कार्ड से प्रीव्यू और डाउनलोड करें! 📄✨`;
+      } else if (lang === 'malayalam') {
+        reply = `സൂപ്പർ! നിങ്ങളുടെ "${genResult.topic}" ഡോക്യുമെന്റ് ${genResult.outExt.toUpperCase()} ഫോർമാറ്റിൽ വിജയകരമായി തയ്യാറാക്കി! താഴെ നിന്ന് ഡൗൺലോഡ് ചെയ്യൂ! 📄✨`;
+      } else if (lang === 'telugu') {
+        reply = `అద్భుతం! మీ "${genResult.topic}" డాక్యుమెంట్ ${genResult.outExt.toUpperCase()} ఫార్మాట్‌లో విజయవంతంగా సిద్ధమైంది! క్రింది కార్డ్ నుండి డౌన్‌లోడ్ చేసుకోండి! 📄✨`;
       } else {
         if (isPres) {
           reply = `I've successfully created your ${genResult.slideCount || 12}-slide premium ${themeLabel} presentation for "${genResult.topic}" in ${genResult.outExt.toUpperCase()} format! It features diverse executive templates: Hero Cover, 2-Column Comparison, 3 Strategic Pillars, 4-Quadrant Tech Stack, Big KPI Metrics, and Strategic Roadmap. You can download and present it right below! 📽️✨`;
@@ -245,6 +404,21 @@ export async function handleAssistantChat(req, res, next) {
 • வீடியோ & ஆடியோ: "Video to GIF", "ஆடியோவை பிரி (MP3)", "டிரான்ஸ்கிரிப்ட் எடு"
 • சிறப்புக் கருவிகள்: "போலி வரிகளை நீக்கு", "Reverse GIF", "ZIP உருவாக்கு", "அளவைச் சுருக்கு"
 • புகைப்படங்கள்: "ஸ்டிக்கர் ஆக்கு", "பின்னணி நீக்கு"`;
+      } else if (lang === 'hindi') {
+        reply = `आपकी फ़ाइल "${originalName}" जुड़ गई है! आप इन सभी टूल्स का उपयोग कर सकते हैं:
+• कन्वर्जन: "PDF / Word / Excel / MP3 / GIF में बदलो"
+• स्मार्ट टूल्स: "डुप्लिकेट हटाओ", "ZIP बनाओ", "फ़ाइल कंप्रेस करो"
+• विज़ुअल: "स्टिकर बनाओ", "बैकग्राउंड हटाओ", "टेक्स्ट निकालो (OCR)"`;
+      } else if (lang === 'malayalam') {
+        reply = `നിങ്ങളുടെ ഫയൽ "${originalName}" അറ്റാച്ച് ചെയ്തു! നിങ്ങൾക്ക് ഇവയെല്ലാം ചെയ്യാം:
+• മാറ്റങ്ങൾ: "PDF / Word / Excel / MP3 / GIF ആക്കി മാറ്റൂ"
+• സ്മാർട്ട് ടൂളുകൾ: "ഡ്യൂപ്ലിക്കേറ്റ് നീക്കുക", "ZIP ഉണ്ടാക്കുക", "ഫയൽ ചുരുക്കുക"
+• ചിത്രങ്ങൾ: "സ്റ്റിക്കർ ആക്കുക", "പശ്ചാത്തലം നീക്കുക", "OCR"`;
+      } else if (lang === 'telugu') {
+        reply = `మీ ఫైల్ "${originalName}" అటాచ్ చేయబడింది! మీరు వీటినన్నింటినీ ఉపయోగించవచ్చు:
+• కన్వర్షన్: "PDF / Word / Excel / MP3 / GIF గా మార్చు"
+• స్మార్ట్ టూల్స్: "డూప్లికేట్ తొలగించు", "ZIP చేయి", "ఫైల్ కుదించు"
+• విజువల్స్: "స్టిక్కర్ చేయి", "బ్యాక్‌గ్రౌండ్ తొలగించు", "OCR"`;
       } else {
         reply = `I have received your file "${originalName}". All 11 Universal Converter studio tools are available:
 • Format Conversions: "Convert to PDF / Word / Excel / CSV / MP3 / GIF"
@@ -267,7 +441,13 @@ export async function handleAssistantChat(req, res, next) {
     if (lang === 'tanglish') {
       reply = `Vanakkam! Naan ungaloda MediaVault AI Copilot. ChatGPT mathiri enakku documents (PDF, Word DOCX, Excel XLSX, PPT Slides) ready panna mudiyum, athoda Universal Converter-oda 11 studios conversions-um panna mudiyum!\n\n**Neenga en kitta direct-ah kekalam:**\n• *"Resume ready panni tha PDF-la"*\n• *"Cloud computing pathi project report Word-la create pannu"*\n• *"Monthly budget tracker Excel sheet ready panni kudu"*\n• *"AI technology pathi 12 slides presentation ready pannu"*\n\n**Athoda unga file-ah attach panni:**\n• *"Word to PDF"*, *"PDF to Excel"*, *"Excel deduplicate pannu"*\n• *"Video to GIF"*, *"Extract audio to MP3"*, *"Reverse GIF"*\n• *"Audio-va transcript-ah mathu"*, *"Text to audio narration"*\n• *"Background remove pannu"*, *"Transparent sticker"*, *"Create ZIP"*\n\nEnna seiyanum nu sollunga! 🚀📄✨`;
     } else if (lang === 'tamil') {
-      reply = `வணக்கம்! நான் உங்கள் மீடியாவால்ட் ஏஐ உதவியாளர் (MediaVault AI Copilot). ChatGPT போல நான் புதிய ஆவணங்களை உருவாக்கவும், அப்ளிகேஷனின் 11 ஸ்டுடியோ மாற்றங்களைச் செய்யவும் செய்வேன்!\n\n**நீங்கள் என்னிடம் கேட்கலாம்:**\n• *"சாப்ட்வேர் இன்ஜினியர் ரெஸ்யூம் PDF-ல் தயார் செய்து தா"*\n• *"ப்ராஜெக்ட் அறிக்கை வேர்ட் (DOCX) கோப்பாக உருவாக்கு"*\n• *"மாதாந்திர வரவு-செலவு எக்செல் ஷீட் தயார் செய்"*\n• *"12 ஸ்லைடுகள் பிரசன்டேஷன் உருவாக்கு"*\n\n**கோப்புகளை இணைத்து:**\n• *"PDF to Word", "Excel duplicate நீக்கு", "Video to GIF"*\n• *"ஆடியோவை பிரி (MP3)", "டிரான்ஸ்கிரிப்ட் எடு", "பின்னணி நீக்கு"*\n\nஉங்களுக்கு என்ன வேண்டும் என்று கூறுங்கள்! 🚀📄✨`;
+      reply = `வணக்கம்! நான் உங்கள் மீடியாவால்ட் ஏஐ உதவியாளர் (MediaVault AI Copilot). தமிழ், English, Tanglish, हिन्दी, മലയാളം, తెలుగు ஆகிய 6 மொழிகளில் செயல்படுவேன்!\n\n**நீங்கள் என்னிடம் கேட்கலாம்:**\n• *"Tech Symposium 2027 போஸ்டர் உருவாக்கு"*\n• *"சாப்ட்வேர் இன்ஜினியர் ரெஸ்யூம் PDF-ல் தயார் செய்து தா"*\n• *"ப்ராஜெக்ட் அறிக்கை வேர்ட் (DOCX) கோப்பாக உருவாக்கு"*\n• *"12 ஸ்லைடுகள் பிரசன்டேஷன் உருவாக்கு"*\n\n**கோப்புகளை இணைத்து:**\n• *"PDF to Word"*, *"Excel duplicate நீக்கு"*, *"Video to GIF"*, *"பின்னணி நீக்கு"*\n\nஉங்களுக்கு என்ன வேண்டும் என்று கூறுங்கள்! 🚀✨`;
+    } else if (lang === 'hindi') {
+      reply = `नमस्ते! मैं आपका MediaVault AI Copilot हूँ। मैं English, Tanglish, தமிழ், हिन्दी, മലയാളം और తెలుగు — सभी 6 भाषाओं में काम करता हूँ!\n\n**आप मुझसे कह सकते हैं:**\n• *"Tech Symposium 2027 पोस्टर बनाओ"*\n• *"Software Engineer resume PDF में बनाओ"*\n• *"Project report Word DOCX में तैयार करो"*\n• *"Light theme / Dark theme में बदलो"*\n\nआज क्या बनाना है? 🚀✨`;
+    } else if (lang === 'malayalam') {
+      reply = `നമസ്കാരം! ഞാൻ നിങ്ങളുടെ MediaVault AI Copilot ആണ്. English, Tanglish, தமிழ், हिन्दी, മലയാളം, తెలుగు എന്നീ 6 ഭാഷകളിൽ ഞാൻ പ്രവർത്തിക്കുന്നു!\n\n**നിങ്ങൾക്ക് എന്നോട് ചോദിക്കാം:**\n• *"Tech Symposium 2027 പോസ്റ്റർ ഉണ്ടാക്കൂ"*\n• *"Software Engineer resume PDF-ൽ തയ്യാറാക്കൂ"*\n• *"Project report Word DOCX ആക്കി ഉണ്ടാക്കൂ"*\n• *"Light theme / Dark theme ആക്കി മാറ്റൂ"*\n\nഇന്ന് എന്താണ് ചെയ്യേണ്ടത്? 🚀✨`;
+    } else if (lang === 'telugu') {
+      reply = `నమస్కారం! నేను మీ MediaVault AI Copilot. English, Tanglish, தமிழ், हिन्दी, മലയാളം మరియు తెలుగు — ఈ 6 భాషల్లోనూ పనిచేస్తాను!\n\n**మీరు నన్ను అడగవచ్చు:**\n• *"Tech Symposium 2027 పోస్టర్ చేయి"*\n• *"Software Engineer resume PDF లో తయారు చేయి"*\n• *"Project report Word DOCX లో రూపొందించు"*\n• *"Light theme / Dark theme కి మార్చు"*\n\nఈరోజు నేను మీకు ఎలా సహాయం చేయగలను? 🚀✨`;
     } else {
       reply = `Hello! I am your MediaVault AI Copilot. Just like ChatGPT, I can create complete documents (PDF, Word DOCX, Excel XLSX, PPT Slides) from scratch, as well as execute all 11 Universal Converter studio tools directly from chat!\n\n**You can ask me to:**\n• *"Create a Full Stack Developer resume in PDF"*\n• *"Create a project report in Word (DOCX)"*\n• *"Create a monthly budget tracker in Excel (XLSX)"*\n• *"Create a 12-slide presentation in PPT"*\n\n**Or attach any file to:**\n• Convert PDF to Word/Excel/HTML/Images\n• Convert Word to PDF/Excel/Audio\n• Clean duplicate rows in Excel\n• Convert Video to GIF or Extract Audio to MP3\n• Reverse GIF animation or create Stickers\n• Compress files or bundle into ZIP archives\n\nWhat would you like me to do today? 🚀📄✨`;
     }

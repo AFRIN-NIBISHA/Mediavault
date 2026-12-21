@@ -25,7 +25,8 @@ import {
   LogOut,
   ChevronRight,
   RefreshCw,
-  Bot
+  Bot,
+  Film
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -109,14 +110,12 @@ export function Sidebar({ isOpen, onClose }) {
     {
       label: 'Universal Converter',
       icon: RefreshCw,
-      path: '/converter',
-      badge: '11 Studios'
+      path: '/converter'
     },
     {
       label: 'AI Copilot Assistant',
       icon: Bot,
-      path: '/assistant',
-      badge: 'NEW'
+      path: '/assistant'
     },
     {
       label: 'Photo Toolkit',
@@ -126,19 +125,22 @@ export function Sidebar({ isOpen, onClose }) {
     {
       label: 'AI Photo Studio',
       icon: Sparkles,
-      path: '/ai-studio',
-      badge: 'AI'
+      path: '/ai-studio'
     },
     {
       label: 'Design Studio',
       icon: Palette,
-      path: '/design-studio',
-      badge: 'PRO'
+      path: '/design-studio'
     },
     {
       label: 'Image Editor Studio',
       icon: Wand2,
       path: '/image-editor'
+    },
+    {
+      label: 'Video Editor Studio',
+      icon: Film,
+      path: '/video-editor'
     },
     {
       label: 'File Toolkit',
