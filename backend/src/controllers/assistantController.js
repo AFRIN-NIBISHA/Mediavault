@@ -6,6 +6,7 @@ import * as assistantService from '../services/assistantService.js';
 import * as docGenService from '../services/docGenService.js';
 import * as conversionService from '../services/conversionService.js';
 import * as posterService from '../services/posterService.js';
+import * as ttsService from '../services/ttsService.js';
 
 export async function handleAssistantChat(req, res, next) {
   try {
@@ -460,6 +461,30 @@ export async function handleAssistantChat(req, res, next) {
     });
   } catch (err) {
     next(err);
+  }
+}
+
+export async function handleAssistantTts(req, res, next) {
+  try {
+    const text = req.body?.text || '';
+    const lang = req.body?.lang || 'en-IN';
+    if (!String(text).trim()) {
+      return res.status(400).json({ success: false, message: 'Text is required for speech synthesis.' });
+    }
+
+    const result = await ttsService.synthesizeSpeech(text, lang);
+    res.set({
+      'Content-Type': result.contentType,
+      'Content-Length': String(result.buffer.length),
+      'Cache-Control': 'private, max-age=300',
+      'X-TTS-Voices': result.voices.join(',')
+    });
+    return res.send(result.buffer);
+  } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ success: false, message: err.message });
+    }
+    return next(err);
   }
 }
 

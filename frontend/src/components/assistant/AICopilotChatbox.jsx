@@ -98,11 +98,15 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
   const [isListening, setIsListening] = useState(false);
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const [loadingTtsMsgId, setLoadingTtsMsgId] = useState(null);
   const [voiceNotice, setVoiceNotice] = useState('');
   const recognitionRef = useRef(null);
   const voicesRef = useRef([]);
   const speechSessionRef = useRef(0);
   const speechTimerRef = useRef(null);
+  const audioRef = useRef(null);
+  const ttsAbortRef = useRef(null);
+  const audioBlobCacheRef = useRef(new Map());
 
   // Active Poster State for multi-turn conversational editing
   const [activePosterState, setActivePosterState] = useState(null);
@@ -145,6 +149,17 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
     return () => {
       speechSessionRef.current += 1;
       if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+      try { ttsAbortRef.current?.abort(); } catch {}
+      try {
+        if (audioRef.current) {
+          audioRef.current.pause();
+          audioRef.current = null;
+        }
+      } catch {}
+      for (const url of audioBlobCacheRef.current.values()) {
+        try { URL.revokeObjectURL(url); } catch {}
+      }
+      audioBlobCacheRef.current.clear();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices);
         try { window.speechSynthesis.cancel(); } catch {}
@@ -272,25 +287,26 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
       clearTimeout(speechTimerRef.current);
       speechTimerRef.current = null;
     }
+    try { ttsAbortRef.current?.abort(); } catch {}
+    ttsAbortRef.current = null;
+    try {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+        audioRef.current = null;
+      }
+    } catch {}
     try { window.speechSynthesis?.cancel(); } catch {}
+    setLoadingTtsMsgId(null);
     setSpeakingMsgId(null);
   };
 
-  const speakText = (text, msgId = null) => {
+  const speakWithBrowserFallback = (clean, msgId, sessionId) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       setVoiceNotice('Voice playback is not supported in this browser.');
+      setSpeakingMsgId(null);
       return;
     }
-    if (speakingMsgId && msgId && speakingMsgId === msgId) {
-      stopSpeaking();
-      return;
-    }
-
-    const clean = cleanTextForSpeech(text);
-    if (!clean) return;
-
-    stopSpeaking();
-    const sessionId = speechSessionRef.current;
 
     const run = () => {
       if (sessionId !== speechSessionRef.current) return;
@@ -316,15 +332,14 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
 
       if (!queue.length) {
         const missingList = Array.from(missingLangs).join(', ') || 'this language';
-        setVoiceNotice(`No ${missingList} voice is installed in this browser/OS. Try Microsoft Edge or install the Windows language pack.`);
-        setTimeout(() => setVoiceNotice(''), 5000);
+        setVoiceNotice(`No ${missingList} voice is available offline.`);
+        setTimeout(() => setVoiceNotice(''), 4500);
         setSpeakingMsgId(null);
         return;
       }
 
       setSpeakingMsgId(msgId);
       let idx = 0;
-
       const speakNext = () => {
         if (sessionId !== speechSessionRef.current) return;
         if (idx >= queue.length) {
@@ -341,28 +356,81 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
         }
         utterance.rate = 0.98;
         utterance.pitch = 1.0;
+        utterance.onend = () => { if (sessionId === speechSessionRef.current) speakNext(); };
+        utterance.onerror = () => { if (sessionId === speechSessionRef.current) speakNext(); };
+        try { window.speechSynthesis.speak(utterance); } catch { setSpeakingMsgId(null); }
+      };
+      speakNext();
+    };
+    speechTimerRef.current = setTimeout(run, 60);
+  };
 
-        utterance.onend = () => {
-          if (sessionId !== speechSessionRef.current) return;
-          speakNext();
-        };
-        utterance.onerror = () => {
-          if (sessionId !== speechSessionRef.current) return;
-          speakNext();
-        };
+  const speakText = async (text, msgId = null) => {
+    if ((speakingMsgId && msgId && speakingMsgId === msgId) || (loadingTtsMsgId && msgId && loadingTtsMsgId === msgId)) {
+      stopSpeaking();
+      return;
+    }
 
-        try {
-          window.speechSynthesis.speak(utterance);
-        } catch {
+    const clean = cleanTextForSpeech(text);
+    if (!clean) return;
+
+    stopSpeaking();
+    const sessionId = speechSessionRef.current;
+    const preferredLang = voiceLang === 'tanglish' ? 'en-IN' : voiceLang;
+    const cacheKey = `${preferredLang}::${clean}`;
+
+    // 1. Primary: Studio-grade Microsoft Edge Neural TTS via backend (/api/assistant/tts)
+    try {
+      let audioUrl = audioBlobCacheRef.current.get(cacheKey);
+      if (!audioUrl) {
+        setLoadingTtsMsgId(msgId);
+        const controller = new AbortController();
+        ttsAbortRef.current = controller;
+        const res = await api.post(
+          '/assistant/tts',
+          { text, lang: preferredLang },
+          { responseType: 'blob', signal: controller.signal, timeout: 25000 }
+        );
+        if (sessionId !== speechSessionRef.current) return;
+        const blob = res.data instanceof Blob ? res.data : new Blob([res.data], { type: 'audio/mpeg' });
+        if (!blob.size) throw new Error('Empty neural audio response');
+        audioUrl = URL.createObjectURL(blob);
+        audioBlobCacheRef.current.set(cacheKey, audioUrl);
+        if (audioBlobCacheRef.current.size > 20) {
+          const oldestKey = audioBlobCacheRef.current.keys().next().value;
+          try { URL.revokeObjectURL(audioBlobCacheRef.current.get(oldestKey)); } catch {}
+          audioBlobCacheRef.current.delete(oldestKey);
+        }
+      }
+
+      if (sessionId !== speechSessionRef.current) return;
+      setLoadingTtsMsgId(null);
+      const audio = new Audio(audioUrl);
+      audioRef.current = audio;
+      audio.onended = () => {
+        if (sessionId === speechSessionRef.current) {
+          audioRef.current = null;
           setSpeakingMsgId(null);
         }
       };
-
-      speakNext();
-    };
-
-    // Short delay after cancel() avoids Chromium dropping/garbling the start of audio
-    speechTimerRef.current = setTimeout(run, 60);
+      audio.onerror = () => {
+        if (sessionId === speechSessionRef.current) {
+          audioRef.current = null;
+          setSpeakingMsgId(null);
+        }
+      };
+      setSpeakingMsgId(msgId);
+      await audio.play();
+      return;
+    } catch (err) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'AbortError' || err?.name === 'CanceledError') {
+        return;
+      }
+      if (sessionId !== speechSessionRef.current) return;
+      setLoadingTtsMsgId(null);
+      // 2. Graceful offline fallback: per-script browser SpeechSynthesis
+      speakWithBrowserFallback(clean, msgId, sessionId);
+    }
   };
 
   const toggleVoiceInput = () => {
@@ -961,9 +1029,20 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
                         type="button"
                         onClick={() => speakText(m.text, m.id)}
                         className="inline-flex items-center gap-1 text-[10px] font-semibold text-surface-400 hover:text-purple-600 transition-colors cursor-pointer"
-                        title={speakingMsgId === m.id ? 'Stop speaking' : 'Listen to reply'}
+                        title={
+                          loadingTtsMsgId === m.id
+                            ? 'Generating voice...'
+                            : speakingMsgId === m.id
+                              ? 'Stop speaking'
+                              : 'Listen in natural HD voice'
+                        }
                       >
-                        {speakingMsgId === m.id ? (
+                        {loadingTtsMsgId === m.id ? (
+                          <>
+                            <Loader2 className="w-3 h-3 animate-spin text-purple-600" />
+                            <span className="text-purple-600">Loading...</span>
+                          </>
+                        ) : speakingMsgId === m.id ? (
                           <>
                             <Square className="w-2.5 h-2.5 fill-current text-purple-600" />
                             <span className="text-purple-600">Stop</span>
