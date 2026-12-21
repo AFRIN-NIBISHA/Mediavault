@@ -4,6 +4,7 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import * as docx from 'docx';
 import * as xlsxModule from 'xlsx';
 import pptxgen from 'pptxgenjs';
+import { buildResumePdf, buildResumeDocx } from './resumeService.js';
 
 const xlsx = xlsxModule.default || xlsxModule;
 
@@ -1750,9 +1751,15 @@ export async function generateDocumentFromPrompt({ prompt, language, user, uploa
   if (format === 'pptx') {
     meta = await buildPptx(outputPath, { category, topic, slideCount, theme, prompt, user });
   } else if (format === 'docx') {
-    meta = await buildDocx(outputPath, { category, topic, user });
+    if (category === 'resume') {
+      meta = await buildResumeDocx(outputPath, prompt, topic, user);
+    } else {
+      meta = await buildDocx(outputPath, { category, topic, user });
+    }
   } else if (format === 'xlsx') {
     meta = await buildXlsx(outputPath, { category, topic, user });
+  } else if (category === 'resume') {
+    meta = await buildResumePdf(outputPath, prompt, topic, user);
   } else {
     // Default PDF (including landscape presentation if requested as PDF)
     meta = await buildPdf(outputPath, { category, topic, slideCount, theme, isLightTheme, prompt, user });
@@ -1761,7 +1768,9 @@ export async function generateDocumentFromPrompt({ prompt, language, user, uploa
   const stats = fs.statSync(outputPath);
 
   let operationTitle = `Generated ${format.toUpperCase()} Document: ${topic}`;
-  if (format === 'pptx' || category === 'presentation') {
+  if (category === 'resume') {
+    operationTitle = `ATS Resume (${meta.atsScore}/100) — ${meta.templateName}: ${meta.roleTitle || topic}`;
+  } else if (format === 'pptx' || category === 'presentation') {
     const activeTheme = PRESENTATION_THEMES[theme] || PRESENTATION_THEMES.dark;
     operationTitle = `Generated ${meta.slideCount || slideCount}-Slide ${activeTheme.name} Presentation: ${topic}`;
   }
@@ -1778,6 +1787,16 @@ export async function generateDocumentFromPrompt({ prompt, language, user, uploa
     themeName: PRESENTATION_THEMES[theme]?.name || 'Cyber Obsidian Dark',
     slideCount: meta.slideCount || slideCount,
     isLightTheme,
-    operationTitle
+    operationTitle,
+    ...(category === 'resume' ? {
+      templateId: meta.templateId,
+      templateName: meta.templateName,
+      atsScore: meta.atsScore,
+      atsGrade: meta.atsGrade,
+      atsChecks: meta.atsChecks,
+      atsTips: meta.atsTips,
+      roleTitle: meta.roleTitle,
+      candidateName: meta.candidateName
+    } : {})
   };
 }

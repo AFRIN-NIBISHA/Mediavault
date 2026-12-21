@@ -414,9 +414,28 @@ export async function handleAssistantChat(req, res, next) {
 
       let reply = '';
       const isPres = genResult.outExt === 'pptx' || genResult.category === 'presentation';
+      const isResume = genResult.category === 'resume' && typeof genResult.atsScore === 'number';
       const themeLabel = genResult.themeName || (genResult.isLightTheme ? 'Silicon Valley Light' : 'Cyber Obsidian Dark');
 
-      if (lang === 'tanglish') {
+      if (isResume) {
+        const rubricLines = (genResult.atsChecks || [])
+          .map((c) => `• ${c.label}: ${c.score}/${c.max}`)
+          .join('\n');
+        const tipLine = genResult.atsTips?.[0] || 'Customize dates & company names before applying.';
+        if (lang === 'tanglish') {
+          reply = `Super! Unga "${genResult.roleTitle || genResult.topic}" resume-ah ${genResult.templateName} template-la (${genResult.outExt.toUpperCase()}) ready panniten!\n\nATS Score: ${genResult.atsScore}/100 — ${genResult.atsGrade}\n${rubricLines}\n\nTip: ${tipLine}\n\nVera template venumna sollunga: Executive, Modern Tech, Minimal Swiss, Creative Split, or Fresher Academic. Keela irunthu download pannikonga!`;
+        } else if (lang === 'tamil') {
+          reply = `சிறப்பு! உங்கள் "${genResult.roleTitle || genResult.topic}" ரெஸ்யூமை ${genResult.templateName} டெம்ப்ளேட்டில் (${genResult.outExt.toUpperCase()}) தயார் செய்துவிட்டேன்!\n\nATS மதிப்பெண்: ${genResult.atsScore}/100 — ${genResult.atsGrade}\n${rubricLines}\n\nகுறிப்பு: ${tipLine}\n\nவேறு டெம்ப்ளேட்: Executive, Modern Tech, Minimal Swiss, Creative Split, Academic Fresher.`;
+        } else if (lang === 'hindi') {
+          reply = `शानदार! आपका "${genResult.roleTitle || genResult.topic}" रेज़्यूमे ${genResult.templateName} टेम्पलेट (${genResult.outExt.toUpperCase()}) में तैयार है!\n\nATS स्कोर: ${genResult.atsScore}/100 — ${genResult.atsGrade}\n${rubricLines}\n\nअन्य टेम्पलेट्स: Executive, Modern Tech, Minimal Swiss, Creative Split, Academic Fresher.`;
+        } else if (lang === 'malayalam') {
+          reply = `മികച്ചത്! നിങ്ങളുടെ "${genResult.roleTitle || genResult.topic}" റെസ്യൂമെ ${genResult.templateName} ടെംപ്ലേറ്റിൽ (${genResult.outExt.toUpperCase()}) തയ്യാറായി!\n\nATS സ്കോർ: ${genResult.atsScore}/100 — ${genResult.atsGrade}\n${rubricLines}`;
+        } else if (lang === 'telugu') {
+          reply = `అద్భుతం! మీ "${genResult.roleTitle || genResult.topic}" రెజ్యూమె ${genResult.templateName} టెంప్లేట్‌లో (${genResult.outExt.toUpperCase()}) సిద్ధమైంది!\n\nATS స్కోర్: ${genResult.atsScore}/100 — ${genResult.atsGrade}\n${rubricLines}`;
+        } else {
+          reply = `Your "${genResult.roleTitle || genResult.topic}" resume is ready in ${genResult.outExt.toUpperCase()} using the ${genResult.templateName} template!\n\nATS Score: ${genResult.atsScore}/100 — ${genResult.atsGrade}\n${rubricLines}\n\nTip: ${tipLine}\n\nTry other templates: Executive, Modern Tech, Minimal Swiss, Creative Split, or Academic Fresher. Download below!`;
+        }
+      } else if (lang === 'tanglish') {
         if (isPres) {
           reply = `Kandippa! Neenga ketta "${genResult.topic}" ${genResult.slideCount || 12}-slide premium ${themeLabel} presentation-ah PowerPoint (${genResult.outExt.toUpperCase()}) format-la successfully ready panni mudichiten! Different elegant templates: Hero Cover, 2-Column Split, 3 Strategic Pillars, 4-Quadrant Tech Stack, Big KPI Metrics & Strategic Roadmap ellam executive visual cards & typography-oda structured-ah iruku. Keela irunthu download pannikonga! 📽️✨`;
         } else {
@@ -625,7 +644,7 @@ export async function handleAssistantStt(req, res, next) {
     const lang = String(req.body?.lang || 'en-IN').toLowerCase();
     const mappedLang = lang === 'tanglish' ? 'en-IN' : lang;
 
-    const result = await conversionService.runWhisperTranscription(audioPath, mappedLang);
+    const result = await conversionService.runWhisperTranscription(audioPath, mappedLang, { fastMode: true });
     const transcript = (result?.text || '').trim();
     if (!transcript) {
       return res.status(422).json({

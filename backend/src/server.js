@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 
 import { initDb } from './database/db.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { warmWhisperPipeline } from './services/conversionService.js';
 
 // Route imports
 import authRoutes from './routes/authRoutes.js';
@@ -114,6 +115,7 @@ async function startServer() {
       console.log(`   Health check: http://localhost:${PORT}/api/health`);
       console.log(`   Environment:  ${process.env.NODE_ENV || 'development'}`);
       console.log(`=======================================================`);
+      warmWhisperPipeline();
     });
   } catch (err) {
     console.error('Fatal: Server startup failed during database initialization:', err);

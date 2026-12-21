@@ -1777,42 +1777,58 @@ Provide timestamped lines like:
   }
 }
 
-// Global cached Whisper pipeline
-let whisperPipelineInstance = null;
-let whisperLoadingPromise = null;
+// Dual cached Whisper pipelines (separate slots prevent reloading when switching EN <-> Indic)
+const whisperPipelines = new Map();
+const whisperLoadPromises = new Map();
 
 async function getWhisperPipeline(isMultilingual = false) {
   const modelName = isMultilingual ? 'Xenova/whisper-tiny' : 'Xenova/whisper-tiny.en';
 
-  if (whisperPipelineInstance && whisperPipelineInstance.modelName === modelName) {
-    return whisperPipelineInstance.pipeline;
+  if (whisperPipelines.has(modelName)) {
+    return whisperPipelines.get(modelName);
+  }
+  if (whisperLoadPromises.has(modelName)) {
+    return whisperLoadPromises.get(modelName);
   }
 
-  if (whisperLoadingPromise) return whisperLoadingPromise;
-
-  whisperLoadingPromise = (async () => {
+  const loader = (async () => {
     try {
       const { pipeline, env } = await import('@xenova/transformers');
       env.allowRemoteModels = true;
       const p = await pipeline('automatic-speech-recognition', modelName, { quantized: true });
-      whisperPipelineInstance = { pipeline: p, modelName };
+      whisperPipelines.set(modelName, p);
       return p;
     } catch (e) {
       console.warn('Failed to initialize Whisper pipeline:', e.message);
       return null;
     } finally {
-      whisperLoadingPromise = null;
+      whisperLoadPromises.delete(modelName);
     }
   })();
 
-  return whisperLoadingPromise;
+  whisperLoadPromises.set(modelName, loader);
+  return loader;
+}
+
+/**
+ * Background pre-warm so the first AI Copilot Mic click responds in ~1-3s instead of waiting for model init
+ */
+export function warmWhisperPipeline() {
+  setTimeout(() => {
+    getWhisperPipeline(false)
+      .then((p) => {
+        if (p) console.log(' Whisper English voice model pre-warmed and ready.');
+      })
+      .catch(() => {});
+  }, 1500);
 }
 
 /**
  * Transcribe audio using offline neural Whisper model
  */
-export async function runWhisperTranscription(inputPath, language = 'eng') {
+export async function runWhisperTranscription(inputPath, language = 'eng', options = {}) {
   try {
+    const { fastMode = false } = options;
     const langLower = String(language || 'eng').toLowerCase();
     const isMultilingual = [
       'tam', 'ta', 'ta-in',
@@ -1832,15 +1848,15 @@ export async function runWhisperTranscription(inputPath, language = 'eng') {
     }
     const tempRaw = path.join(uploadDir, `pcm-${Date.now()}-${Math.random().toString(36).substring(7)}.raw`);
 
+    const ffmpegArgs = fastMode
+      ? ['-y', '-i', inputPath, '-af', 'silenceremove=start_periods=1:start_silence=0.2:start_threshold=-45dB', '-t', '25', '-f', 'f32le', '-ar', '16000', '-ac', '1', tempRaw]
+      : ['-y', '-i', inputPath, '-f', 'f32le', '-ar', '16000', '-ac', '1', tempRaw];
+
     await new Promise((resolve, reject) => {
-      execFile(
-        ffmpegInstaller.path,
-        ['-y', '-i', inputPath, '-f', 'f32le', '-ar', '16000', '-ac', '1', tempRaw],
-        (err) => {
-          if (err) reject(err);
-          else resolve();
-        }
-      );
+      execFile(ffmpegInstaller.path, ffmpegArgs, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
     });
 
     if (!fs.existsSync(tempRaw)) return null;
@@ -1848,13 +1864,23 @@ export async function runWhisperTranscription(inputPath, language = 'eng') {
     const rawBuffer = fs.readFileSync(tempRaw);
     try { fs.unlinkSync(tempRaw); } catch (e) {}
 
+    if (rawBuffer.length < 1600) return { text: '' };
+
     const audioData = new Float32Array(rawBuffer.buffer, rawBuffer.byteOffset, rawBuffer.length / 4);
 
-    const whisperOpts = {
-      chunk_length_s: 30,
-      stride_length_s: 5,
-      return_timestamps: true
-    };
+    // fastMode skips timestamp cross-attention & caps tokens for 3-5x faster live mic transcription
+    const whisperOpts = fastMode
+      ? {
+          chunk_length_s: 15,
+          stride_length_s: 2,
+          return_timestamps: false,
+          max_new_tokens: 96
+        }
+      : {
+          chunk_length_s: 30,
+          stride_length_s: 5,
+          return_timestamps: true
+        };
 
     if (isMultilingual) {
       const langCodeMap = {
@@ -1868,6 +1894,7 @@ export async function runWhisperTranscription(inputPath, language = 'eng') {
       };
       if (langCodeMap[langLower]) {
         whisperOpts.language = langCodeMap[langLower];
+        whisperOpts.task = 'transcribe';
       }
     }
 

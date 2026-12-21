@@ -584,9 +584,12 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
         : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32000 })
+        : new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
       mediaRecorderRef.current = recorder;
 
+      // Collect audio chunks cleanly every 200ms so stop() finalizes immediately
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
@@ -625,7 +628,7 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
         }
       };
 
-      recorder.start();
+      recorder.start(200);
       setIsListening(true);
     } catch (err) {
       setIsListening(false);
@@ -1149,6 +1152,31 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
                           </span>
                           {m.size && <span className="text-surface-500">{formatBytes(m.size)}</span>}
                         </div>
+
+                        {/* ATS Score Meter Card for Resume Outputs */}
+                        {typeof m.metadata?.atsScore === 'number' && (
+                          <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 via-teal-50 to-cyan-50 border border-emerald-200/80 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                                  ATS Compatibility Score
+                                </p>
+                                <p className="text-[11px] font-semibold text-surface-700">
+                                  {m.metadata.templateName} • {m.metadata.atsGrade}
+                                </p>
+                              </div>
+                              <div className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white font-extrabold text-sm shadow-sm shrink-0">
+                                {m.metadata.atsScore}/100
+                              </div>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-emerald-200/70 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all"
+                                style={{ width: `${Math.min(100, Math.max(0, m.metadata.atsScore))}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
 
                         {/* Visual Media Preview */}
                         {m.outExt && ['webp', 'png', 'jpg', 'jpeg', 'gif'].includes(m.outExt.toLowerCase()) ? (
