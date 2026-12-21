@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
+  Check,
+  Globe,
   MessageSquare,
   Sparkles,
   Bot,
@@ -101,12 +103,12 @@ function renderFormattedText(text = '') {
 }
 
 const VOICE_LANGUAGES = [
-  { id: 'en-IN', label: 'EN', full: 'English' },
-  { id: 'tanglish', label: 'Tanglish', full: 'Tanglish', speechCode: 'en-IN' },
-  { id: 'ta-IN', label: 'தமிழ்', full: 'Tamil' },
-  { id: 'hi-IN', label: 'हिन्दी', full: 'Hindi' },
-  { id: 'ml-IN', label: 'മലയാളം', full: 'Malayalam' },
-  { id: 'te-IN', label: 'తెలుగు', full: 'Telugu' }
+  { id: 'en-IN', label: 'English', glyph: 'EN', full: 'English', sub: 'Indian English', badge: 'from-violet-600 to-purple-600' },
+  { id: 'tanglish', label: 'Tanglish', glyph: 'Tg', full: 'Tanglish', sub: 'Tamil + English', badge: 'from-fuchsia-600 to-pink-600', speechCode: 'en-IN' },
+  { id: 'ta-IN', label: 'தமிழ்', glyph: 'த', full: 'Tamil', sub: 'தமிழ் · HD Voice', badge: 'from-indigo-600 to-violet-600' },
+  { id: 'hi-IN', label: 'हिन्दी', glyph: 'हि', full: 'Hindi', sub: 'हिन्दी · HD Voice', badge: 'from-amber-500 to-orange-600' },
+  { id: 'ml-IN', label: 'മലയാളം', glyph: 'മ', full: 'Malayalam', sub: 'മലയാളം · HD Voice', badge: 'from-emerald-500 to-teal-600' },
+  { id: 'te-IN', label: 'తెలుగు', glyph: 'తె', full: 'Telugu', sub: 'తెలుగు · HD Voice', badge: 'from-sky-500 to-blue-600' }
 ];
 
 export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
@@ -124,7 +126,16 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
   const [vaultCategory, setVaultCategory] = useState('all');
 
   // Voice Input (STT) & Voice Reply (TTS) — 6 Languages
-  const [voiceLang, setVoiceLang] = useState('en-IN'); // 'en-IN' | 'tanglish' | 'ta-IN' | 'hi-IN' | 'ml-IN' | 'te-IN'
+  const [voiceLang, setVoiceLang] = useState(() => {
+    try {
+      const saved = localStorage.getItem('mediavault_voice_lang');
+      return VOICE_LANGUAGES.some(l => l.id === saved) ? saved : 'en-IN';
+    } catch {
+      return 'en-IN';
+    }
+  });
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langMenuRef = useRef(null);
   const [isListening, setIsListening] = useState(false);
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
@@ -223,6 +234,29 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
       scrollToBottom();
     }
   }, [messages, isOpen]);
+
+  // Persist selected voice language & close custom language popover on outside click / Escape
+  useEffect(() => {
+    try { localStorage.setItem('mediavault_voice_lang', voiceLang); } catch {}
+  }, [voiceLang]);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const handleOutside = (e) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setLangMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [langMenuOpen]);
 
   // Preload browser speech voices & cleanup speech synthesis / mic on unmount
   useEffect(() => {
@@ -1210,17 +1244,94 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
               >
                 <FolderOpen className="w-4 h-4" />
               </button>
-              <select
-                value={voiceLang}
-                onChange={(e) => setVoiceLang(e.target.value)}
-                aria-label="Voice input language"
-                className="px-1.5 py-1 rounded-lg text-[10px] font-bold bg-surface-200/70 hover:bg-purple-100 text-surface-700 hover:text-purple-700 transition-colors cursor-pointer focus:outline-none max-w-[74px]"
-                title="Select voice & chat language (EN, Tanglish, தமிழ், हिन्दी, മലയാളം, తెలుగు)"
-              >
-                {VOICE_LANGUAGES.map((l) => (
-                  <option key={l.id} value={l.id}>{l.label}</option>
-                ))}
-              </select>
+              {/* Unique Custom Language Dropdown Popover */}
+              <div ref={langMenuRef} className="relative">
+                {(() => {
+                  const activeLang = VOICE_LANGUAGES.find(l => l.id === voiceLang) || VOICE_LANGUAGES[0];
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setLangMenuOpen(prev => !prev)}
+                        aria-haspopup="listbox"
+                        aria-expanded={langMenuOpen}
+                        aria-label="Voice input language"
+                        data-testid="language-dropdown-trigger"
+                        className={`inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer border shadow-sm ${
+                          langMenuOpen
+                            ? 'bg-purple-50 border-purple-400 text-purple-800 ring-2 ring-purple-200'
+                            : 'bg-white hover:bg-purple-50/70 border-surface-200 hover:border-purple-300 text-surface-800'
+                        }`}
+                        title="Select voice & chat language"
+                      >
+                        <span className={`w-5 h-5 rounded-full bg-gradient-to-br ${activeLang.badge} text-white text-[9px] font-extrabold flex items-center justify-center shadow-sm`}>
+                          {activeLang.glyph}
+                        </span>
+                        <span className="max-w-[66px] truncate">{activeLang.label}</span>
+                        <ChevronDown className={`w-3 h-3 text-purple-500 transition-transform duration-200 ${langMenuOpen ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {langMenuOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="Choose language"
+                          className="absolute bottom-full left-0 mb-2.5 w-[330px] sm:w-[388px] rounded-2xl bg-white/95 backdrop-blur-xl border border-purple-200/80 shadow-2xl shadow-purple-900/15 p-2.5 z-[10000]"
+                        >
+                          <div className="flex items-center justify-between px-2 pb-2 mb-1.5 border-b border-surface-100">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-surface-600">
+                              <Globe className="w-3.5 h-3.5 text-purple-600" />
+                              Voice &amp; Chat Language
+                            </span>
+                            <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full">
+                              6 Languages
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {VOICE_LANGUAGES.map((l) => {
+                              const selected = l.id === voiceLang;
+                              return (
+                                <button
+                                  key={l.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={selected}
+                                  onClick={() => {
+                                    setVoiceLang(l.id);
+                                    setLangMenuOpen(false);
+                                  }}
+                                  className={`group flex items-center gap-2.5 p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                                    selected
+                                      ? 'bg-gradient-to-br from-purple-50 to-indigo-50 border-purple-400 shadow-sm ring-1 ring-purple-200'
+                                      : 'bg-surface-50/70 hover:bg-purple-50/60 border-transparent hover:border-purple-200'
+                                  }`}
+                                >
+                                  <span className={`w-8 h-8 rounded-xl bg-gradient-to-br ${l.badge} text-white text-xs font-extrabold flex items-center justify-center shrink-0 shadow-sm transition-transform group-hover:scale-105`}>
+                                    {l.glyph}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className={`text-xs font-bold truncate ${selected ? 'text-purple-900' : 'text-surface-800'}`}>
+                                      {l.full}
+                                    </p>
+                                    <p className="text-[9.5px] text-surface-500 truncate">
+                                      {l.sub}
+                                    </p>
+                                  </div>
+                                  {selected && (
+                                    <span className="w-4 h-4 rounded-full bg-purple-600 text-white flex items-center justify-center shrink-0">
+                                      <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
             </div>
 
             {/* Message input */}
