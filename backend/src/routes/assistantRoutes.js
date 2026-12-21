@@ -2,6 +2,7 @@ import express from 'express';
 import {
   handleAssistantChat,
   handleAssistantTts,
+  handleAssistantStt,
   getAssistantHistory,
   clearAssistantHistory
 } from '../controllers/assistantController.js';
@@ -21,6 +22,9 @@ router.post('/chat', uploadSingle, handleAssistantChat);
 
 // AI Copilot Neural TTS Endpoint: crystal-clear multi-language speech MP3
 router.post('/tts', handleAssistantTts);
+
+// AI Copilot Local Whisper STT Endpoint: offline-capable voice input (fixes Electron/Brave)
+router.post('/stt', uploadSingle, handleAssistantStt);
 
 export default router;
 

@@ -616,3 +616,35 @@ export async function clearAssistantHistory(req, res, next) {
   }
 }
 
+export async function handleAssistantStt(req, res, next) {
+  const audioPath = req.file?.path;
+  try {
+    if (!audioPath || !fs.existsSync(audioPath)) {
+      return res.status(400).json({ success: false, message: 'No audio recording received.' });
+    }
+    const lang = String(req.body?.lang || 'en-IN').toLowerCase();
+    const mappedLang = lang === 'tanglish' ? 'en-IN' : lang;
+
+    const result = await conversionService.runWhisperTranscription(audioPath, mappedLang);
+    const transcript = (result?.text || '').trim();
+    if (!transcript) {
+      return res.status(422).json({
+        success: false,
+        message: 'Could not detect clear speech. Please speak a bit louder and try again.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      transcript,
+      engine: 'whisper-local'
+    });
+  } catch (err) {
+    return next(err);
+  } finally {
+    if (audioPath && fs.existsSync(audioPath)) {
+      try { fs.unlinkSync(audioPath); } catch {}
+    }
+  }
+}
+

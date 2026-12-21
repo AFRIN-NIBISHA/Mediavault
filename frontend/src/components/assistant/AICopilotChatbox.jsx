@@ -142,6 +142,9 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
   const [loadingTtsMsgId, setLoadingTtsMsgId] = useState(null);
   const [voiceNotice, setVoiceNotice] = useState('');
   const recognitionRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const audioChunksRef = useRef([]);
   const voicesRef = useRef([]);
   const speechSessionRef = useRef(0);
   const speechTimerRef = useRef(null);
@@ -289,6 +292,14 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
         try { window.speechSynthesis.cancel(); } catch {}
       }
       try { recognitionRef.current?.stop(); } catch {}
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {}
+      try {
+        mediaStreamRef.current?.getTracks()?.forEach((t) => t.stop());
+      } catch {}
     };
   }, []);
 
@@ -557,20 +568,96 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
     }
   };
 
+  const startLocalWhisperRecording = async () => {
+    if (!navigator?.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceNotice('Microphone recording is not supported on this device.');
+      setTimeout(() => setVoiceNotice(''), 4000);
+      return;
+    }
+
+    try {
+      setVoiceNotice('');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        setIsListening(false);
+        try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+        mediaStreamRef.current = null;
+
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        audioChunksRef.current = [];
+        if (blob.size < 800) {
+          setVoiceNotice('No speech captured. Please speak and click Stop.');
+          setTimeout(() => setVoiceNotice(''), 3500);
+          return;
+        }
+
+        const activeLangLabel = VOICE_LANGUAGES.find(l => l.id === voiceLang)?.full || 'English';
+        setVoiceNotice(`Transcribing ${activeLangLabel} with local AI...`);
+        try {
+          const fd = new FormData();
+          fd.append('file', blob, `voice-${Date.now()}.webm`);
+          fd.append('lang', voiceLang);
+          const res = await api.post('/assistant/stt', fd, { timeout: 60000 });
+          if (res.data?.success && res.data.transcript) {
+            setInputMessage((prev) => `${prev ? prev.trim() + ' ' : ''}${res.data.transcript}`.trimStart());
+            setVoiceNotice('');
+          } else {
+            setVoiceNotice(res.data?.message || 'Could not understand speech. Try again.');
+            setTimeout(() => setVoiceNotice(''), 4000);
+          }
+        } catch (err) {
+          const msg = err?.response?.data?.message || 'Local voice transcription failed. Please try again.';
+          setVoiceNotice(msg);
+          setTimeout(() => setVoiceNotice(''), 4500);
+        }
+      };
+
+      recorder.start();
+      setIsListening(true);
+    } catch (err) {
+      setIsListening(false);
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        setVoiceNotice('Microphone permission denied. Please allow mic access in Windows/app settings.');
+      } else {
+        setVoiceNotice('Could not start microphone. Please check your mic device.');
+      }
+      setTimeout(() => setVoiceNotice(''), 4500);
+    }
+  };
+
   const toggleVoiceInput = () => {
     if (isListening) {
       try { recognitionRef.current?.stop(); } catch {}
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {}
       setIsListening(false);
       return;
     }
 
+    const isElectron = typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '');
     const SpeechRecognition = typeof window !== 'undefined'
       ? (window.SpeechRecognition || window.webkitSpeechRecognition)
       : null;
 
-    if (!SpeechRecognition) {
-      setVoiceNotice('Voice input requires Chrome, Edge, or Safari with Web Speech API support.');
-      setTimeout(() => setVoiceNotice(''), 4000);
+    // Electron/Desktop lacks Google's proprietary cloud Speech API key — use local Whisper AI directly!
+    if (isElectron || !SpeechRecognition) {
+      startLocalWhisperRecording();
       return;
     }
 
@@ -593,6 +680,12 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
       };
       recognition.onerror = (event) => {
         setIsListening(false);
+        if (event.error === 'network') {
+          // Seamless fallback to local offline Whisper AI when browser cloud STT is blocked/offline
+          setVoiceNotice('Switching to local AI microphone...');
+          startLocalWhisperRecording();
+          return;
+        }
         if (event.error === 'not-allowed') {
           setVoiceNotice('Microphone permission denied. Please allow mic access in browser settings.');
         } else if (event.error !== 'no-speech') {
@@ -605,8 +698,7 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
       recognitionRef.current = recognition;
       recognition.start();
     } catch {
-      setIsListening(false);
-      setVoiceNotice('Could not start microphone. Please try again.');
+      startLocalWhisperRecording();
     }
   };
 

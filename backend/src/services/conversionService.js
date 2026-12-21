@@ -1811,13 +1811,22 @@ async function getWhisperPipeline(isMultilingual = false) {
 /**
  * Transcribe audio using offline neural Whisper model
  */
-async function runWhisperTranscription(inputPath, language = 'eng') {
+export async function runWhisperTranscription(inputPath, language = 'eng') {
   try {
-    const isMultilingual = ['tam', 'ta', 'hin', 'hi', 'fra', 'deu', 'spa'].includes(language.toLowerCase());
+    const langLower = String(language || 'eng').toLowerCase();
+    const isMultilingual = [
+      'tam', 'ta', 'ta-in',
+      'hin', 'hi', 'hi-in',
+      'mal', 'ml', 'ml-in',
+      'tel', 'te', 'te-in',
+      'fra', 'deu', 'spa'
+    ].includes(langLower);
     const transcriber = await getWhisperPipeline(isMultilingual);
     if (!transcriber) return null;
 
-    const uploadDir = path.resolve(process.cwd(), 'uploads');
+    const uploadDir = process.env.MEDIAVAULT_UPLOADS_DIR
+      ? path.resolve(process.env.MEDIAVAULT_UPLOADS_DIR)
+      : path.resolve(process.cwd(), 'uploads');
     if (!fs.existsSync(uploadDir)) {
       fs.mkdirSync(uploadDir, { recursive: true });
     }
@@ -1849,16 +1858,16 @@ async function runWhisperTranscription(inputPath, language = 'eng') {
 
     if (isMultilingual) {
       const langCodeMap = {
-        tam: 'tamil',
-        ta: 'tamil',
-        hin: 'hindi',
-        hi: 'hindi',
+        tam: 'tamil', ta: 'tamil', 'ta-in': 'tamil',
+        hin: 'hindi', hi: 'hindi', 'hi-in': 'hindi',
+        mal: 'malayalam', ml: 'malayalam', 'ml-in': 'malayalam',
+        tel: 'telugu', te: 'telugu', 'te-in': 'telugu',
         fra: 'french',
         deu: 'german',
         spa: 'spanish'
       };
-      if (langCodeMap[language.toLowerCase()]) {
-        whisperOpts.language = langCodeMap[language.toLowerCase()];
+      if (langCodeMap[langLower]) {
+        whisperOpts.language = langCodeMap[langLower];
       }
     }
 
