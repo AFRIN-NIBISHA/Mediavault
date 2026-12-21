@@ -13,7 +13,9 @@ export async function handleAssistantChat(req, res, next) {
     const userId = req.user.id;
     const message = req.body.message || req.body.prompt || '';
     const { fileId } = req.body;
-    const uploadDir = path.resolve(process.cwd(), 'uploads');
+    const uploadDir = process.env.MEDIAVAULT_UPLOADS_DIR
+      ? path.resolve(process.env.MEDIAVAULT_UPLOADS_DIR)
+      : path.resolve(process.cwd(), 'uploads');
 
     let inputPath = null;
     let originalName = null;
@@ -37,6 +39,70 @@ export async function handleAssistantChat(req, res, next) {
     }
 
     const lang = assistantService.detectLanguage(message);
+
+    // Helper: persist every chat turn & active poster state permanently per user in DB
+    const sendAndPersist = async (payload) => {
+      try {
+        const attachmentMeta = originalName
+          ? {
+              name: originalName,
+              size: req.file?.size || null,
+              fileId: fileId || null
+            }
+          : null;
+
+        await query(
+          `INSERT INTO assistant_messages (user_id, sender, text, attachment)
+           VALUES ($1, 'user', $2, $3)`,
+          [userId, message, attachmentMeta ? JSON.stringify(attachmentMeta) : null]
+        );
+
+        // Keep DB lightweight by storing persistent download URL instead of multi-MB base64 data URIs
+        const savedPreviewUrl = payload.file?.id
+          ? `/api/files/${payload.file.id}/download`
+          : (payload.previewUrl && !String(payload.previewUrl).startsWith('data:') ? payload.previewUrl : null);
+
+        await query(
+          `INSERT INTO assistant_messages (
+             user_id, sender, text, operation, preview_url, download_url,
+             out_filename, out_ext, file_size, file_id, studio_template, metadata
+           ) VALUES ($1, 'assistant', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            userId,
+            payload.reply || '',
+            payload.operation || null,
+            savedPreviewUrl,
+            payload.downloadUrl || null,
+            payload.outFilename || null,
+            payload.outExt || null,
+            payload.size || null,
+            payload.file?.id || null,
+            payload.studioTemplate ? JSON.stringify(payload.studioTemplate) : null,
+            JSON.stringify(payload.metadata || {})
+          ]
+        );
+
+        if (payload.posterState) {
+          await query(
+            `INSERT INTO assistant_state (user_id, poster_state, poster_template, updated_at)
+             VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+             ON CONFLICT (user_id)
+             DO UPDATE SET
+               poster_state = EXCLUDED.poster_state,
+               poster_template = EXCLUDED.poster_template,
+               updated_at = CURRENT_TIMESTAMP`,
+            [
+              userId,
+              JSON.stringify(payload.posterState),
+              payload.studioTemplate ? JSON.stringify(payload.studioTemplate) : null
+            ]
+          );
+        }
+      } catch (persistErr) {
+        console.warn('Could not persist AI Copilot history:', persistErr.message);
+      }
+      return res.json(payload);
+    };
 
     // Parse active poster state if sent by client for multi-turn poster editing
     let existingPosterState = null;
@@ -158,7 +224,7 @@ export async function handleAssistantChat(req, res, next) {
       delete safePosterState.bgImagePath;
       delete safePosterState.logoImagePath;
 
-      return res.json({
+      return await sendAndPersist({
         success: true,
         reply,
         operation: isEditing ? 'AI Poster Updated' : 'AI Poster Created',
@@ -270,7 +336,7 @@ export async function handleAssistantChat(req, res, next) {
         reply = `I've successfully converted your text into a spoken MP3 audio narration! You can play it directly below or download it. 🎙️🔊✨`;
       }
 
-      return res.json({
+      return await sendAndPersist({
         success: true,
         reply,
         operation: 'Text to Audio (MP3 Narration)',
@@ -313,7 +379,7 @@ export async function handleAssistantChat(req, res, next) {
         ? `data:image/${actionResult.outExt === 'jpg' ? 'jpeg' : actionResult.outExt};base64,${outputBuffer.toString('base64')}`
         : `/api/files/${savedFile.id}/download`;
 
-      return res.json({
+      return await sendAndPersist({
         success: true,
         reply: replyText,
         operation: actionResult.operationTitle,
@@ -376,7 +442,7 @@ export async function handleAssistantChat(req, res, next) {
         }
       }
 
-      return res.json({
+      return await sendAndPersist({
         success: true,
         reply,
         operation: genResult.operationTitle,
@@ -428,7 +494,7 @@ export async function handleAssistantChat(req, res, next) {
 • Visual Studio: "Make Sticker", "Remove Background", "Adjust Brightness / Contrast"`;
       }
 
-      return res.json({
+      return await sendAndPersist({
         success: true,
         reply,
         fileReceived: true,
@@ -453,7 +519,7 @@ export async function handleAssistantChat(req, res, next) {
       reply = `Hello! I am your MediaVault AI Copilot. Just like ChatGPT, I can create complete documents (PDF, Word DOCX, Excel XLSX, PPT Slides) from scratch, as well as execute all 11 Universal Converter studio tools directly from chat!\n\n**You can ask me to:**\n• *"Create a Full Stack Developer resume in PDF"*\n• *"Create a project report in Word (DOCX)"*\n• *"Create a monthly budget tracker in Excel (XLSX)"*\n• *"Create a 12-slide presentation in PPT"*\n\n**Or attach any file to:**\n• Convert PDF to Word/Excel/HTML/Images\n• Convert Word to PDF/Excel/Audio\n• Clean duplicate rows in Excel\n• Convert Video to GIF or Extract Audio to MP3\n• Reverse GIF animation or create Stickers\n• Compress files or bundle into ZIP archives\n\nWhat would you like me to do today? 🚀📄✨`;
     }
 
-    return res.json({
+    return await sendAndPersist({
       success: true,
       reply,
       requiresFile: false,
@@ -484,6 +550,68 @@ export async function handleAssistantTts(req, res, next) {
     if (err.statusCode) {
       return res.status(err.statusCode).json({ success: false, message: err.message });
     }
+    return next(err);
+  }
+}
+
+export async function getAssistantHistory(req, res, next) {
+  try {
+    const userId = req.user.id;
+    const msgRes = await query(
+      `SELECT id, sender, text, attachment, operation, preview_url, download_url,
+              out_filename, out_ext, file_size, file_id, studio_template, metadata, created_at
+       FROM assistant_messages
+       WHERE user_id = $1
+       ORDER BY id ASC`,
+      [userId]
+    );
+
+    const stateRes = await query(
+      `SELECT poster_state, poster_template, updated_at
+       FROM assistant_state
+       WHERE user_id = $1`,
+      [userId]
+    );
+
+    const messages = msgRes.rows.map((r) => ({
+      id: `db-${r.id}`,
+      sender: r.sender,
+      text: r.text || '',
+      attachment: r.attachment || null,
+      operation: r.operation || null,
+      previewUrl: r.preview_url || null,
+      downloadUrl: r.download_url || null,
+      outFilename: r.out_filename || null,
+      outExt: r.out_ext || null,
+      size: r.file_size ? Number(r.file_size) : null,
+      fileId: r.file_id || null,
+      studioTemplate: r.studio_template || null,
+      metadata: r.metadata || {},
+      timestamp: r.created_at
+        ? new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : '',
+      createdAt: r.created_at
+    }));
+
+    const stateRow = stateRes.rows[0] || null;
+    return res.json({
+      success: true,
+      messages,
+      posterState: stateRow?.poster_state || null,
+      posterTemplate: stateRow?.poster_template || null
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function clearAssistantHistory(req, res, next) {
+  try {
+    const userId = req.user.id;
+    await query('DELETE FROM assistant_messages WHERE user_id = $1', [userId]);
+    await query('DELETE FROM assistant_state WHERE user_id = $1', [userId]);
+    return res.json({ success: true, message: 'Chat history cleared.' });
+  } catch (err) {
     return next(err);
   }
 }

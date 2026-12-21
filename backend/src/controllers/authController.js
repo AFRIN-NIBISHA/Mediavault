@@ -4,7 +4,7 @@ import { query } from '../database/db.js';
 import { logActivity, recalculateUserStorage } from '../services/storageService.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'mediavault_super_secure_jwt_secret_key_2026_dev_prod';
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '365d';
 
 export async function register(req, res) {
   try {

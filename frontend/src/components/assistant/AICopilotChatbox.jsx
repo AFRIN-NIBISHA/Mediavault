@@ -37,8 +37,36 @@ import {
   Archive
 } from 'lucide-react';
 import api from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { formatBytes } from '../../utils/formatters';
 import { convertImageOffline } from '../../utils/offlineConverter';
+
+const WELCOME_MESSAGE = {
+  id: 'welcome',
+  sender: 'assistant',
+  text: `Vanakkam! Namaste! Namaskaram! Hello! 🤖✨\nI am your **MediaVault AI Copilot** — supporting **6 Languages**: English, Tanglish, தமிழ், हिन्दी, മലയാളം, and తెలుగు!\n\n**Create & Edit Posters (Dark / Light Themes):**\n• Tech Symposium 2027 poster ready panni tha\n• Tech Symposium 2027 पोस्टर बनाओ (Hindi)\n• Tech Symposium 2027 പോസ്റ്റർ ഉണ്ടാക്കൂ (Malayalam)\n• Tech Symposium 2027 పోస్టర్ చేయి (Telugu)\n• Light theme ah mathu / Dark theme ah mathu\n\n**Documents & Media Tools:**\n• Resume ready panni tha PDF-la\n• Project report Word-la create pannu\n• Background remove pannu, Transparent sticker, Word to PDF\n• Click the **Mic** icon to speak commands in any of the 6 languages!`,
+  timestamp: ''
+};
+
+function sanitizeMessagesForCache(list = []) {
+  return list
+    .filter((m) => m && m.id !== 'welcome')
+    .slice(-200)
+    .map((m) => {
+      const copy = { ...m };
+      // Replace huge data URLs in localStorage cache with persistent vault download URL
+      if (copy.downloadUrl && typeof copy.previewUrl === 'string' && copy.previewUrl.startsWith('data:')) {
+        copy.previewUrl = copy.downloadUrl;
+      }
+      if (copy.attachment && typeof copy.attachment.previewUrl === 'string' && (copy.attachment.previewUrl.startsWith('blob:') || copy.attachment.previewUrl.startsWith('data:'))) {
+        copy.attachment = {
+          ...copy.attachment,
+          previewUrl: copy.attachment.fileId ? `/api/files/${copy.attachment.fileId}/download` : null
+        };
+      }
+      return copy;
+    });
+}
 
 function renderFormattedText(text = '') {
   const lines = String(text || '').split('\n');
@@ -83,6 +111,8 @@ const VOICE_LANGUAGES = [
 
 export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const historyStorageKey = user?.id ? `mediavault_copilot_history_${user.id}` : null;
   const [isOpen, setIsOpen] = useState(initialOpen || standalone);
   const [isMaximized, setIsMaximized] = useState(standalone);
   const [inputMessage, setInputMessage] = useState('');
@@ -115,14 +145,74 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
 
-  const [messages, setMessages] = useState([
-    {
-      id: 'welcome',
-      sender: 'assistant',
-      text: `Vanakkam! Namaste! Namaskaram! Hello! 🤖✨\nI am your **MediaVault AI Copilot** — supporting **6 Languages**: English, Tanglish, தமிழ், हिन्दी, മലയാളം, and తెలుగు!\n\n**Create & Edit Posters (Dark / Light Themes):**\n• Tech Symposium 2027 poster ready panni tha\n• Tech Symposium 2027 पोस्टर बनाओ (Hindi)\n• Tech Symposium 2027 പോസ്റ്റർ ഉണ്ടാക്കൂ (Malayalam)\n• Tech Symposium 2027 పోస్టర్ చేయి (Telugu)\n• Light theme ah mathu / Dark theme ah mathu\n\n**Documents & Media Tools:**\n• Resume ready panni tha PDF-la\n• Project report Word-la create pannu\n• Background remove pannu, Transparent sticker, Word to PDF\n• Click the **Mic** icon to speak commands in any of the 6 languages!`,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }
+  const [messages, setMessages] = useState(() => [
+    { ...WELCOME_MESSAGE, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
   ]);
+  const [historyLoadedForUser, setHistoryLoadedForUser] = useState(null);
+
+  // Load permanent per-user chat & poster history (instant localStorage + authoritative DB sync)
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    const welcome = {
+      ...WELCOME_MESSAGE,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+
+    // 1. Instant local cache hydrate (0ms flicker on refresh/desktop restart)
+    let hasCached = false;
+    if (historyStorageKey) {
+      try {
+        const cachedRaw = localStorage.getItem(historyStorageKey);
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (Array.isArray(cached.messages) && cached.messages.length > 0) {
+            setMessages([welcome, ...cached.messages]);
+            hasCached = true;
+          }
+          setActivePosterState(cached.posterState || null);
+          setActivePosterTemplate(cached.posterTemplate || null);
+        }
+      } catch {}
+    }
+    if (!hasCached) {
+      setMessages([welcome]);
+      setActivePosterState(null);
+      setActivePosterTemplate(null);
+    }
+
+    // 2. Authoritative database sync (survives cache clears, updates, and re-logins)
+    (async () => {
+      try {
+        const res = await api.get('/assistant/history');
+        if (cancelled || !res.data?.success) return;
+        const dbMsgs = Array.isArray(res.data.messages) ? res.data.messages : [];
+        setMessages(dbMsgs.length > 0 ? [welcome, ...dbMsgs] : [welcome]);
+        setActivePosterState(res.data.posterState || null);
+        setActivePosterTemplate(res.data.posterTemplate || null);
+      } catch (err) {
+        console.warn('Could not load AI Copilot DB history:', err?.message);
+      } finally {
+        if (!cancelled) setHistoryLoadedForUser(user.id);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [user?.id, historyStorageKey]);
+
+  // Mirror chat & poster state to localStorage cache so nothing is lost even offline
+  useEffect(() => {
+    if (!historyStorageKey || !user?.id || historyLoadedForUser !== user.id) return;
+    try {
+      const payload = {
+        messages: sanitizeMessagesForCache(messages),
+        posterState: activePosterState || null,
+        posterTemplate: activePosterTemplate || null,
+        updatedAt: Date.now()
+      };
+      localStorage.setItem(historyStorageKey, JSON.stringify(payload));
+    } catch {}
+  }, [messages, activePosterState, activePosterTemplate, historyStorageKey, user?.id, historyLoadedForUser]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

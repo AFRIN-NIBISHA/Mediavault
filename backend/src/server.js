@@ -36,7 +36,9 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const uploadDir = path.resolve(__dirname, '../uploads');
+const uploadDir = process.env.MEDIAVAULT_UPLOADS_DIR
+  ? path.resolve(process.env.MEDIAVAULT_UPLOADS_DIR)
+  : path.resolve(__dirname, '../uploads');
 
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });

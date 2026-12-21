@@ -301,4 +301,35 @@ CREATE INDEX IF NOT EXISTS idx_ai_history_user ON ai_generation_history(user_id)
 CREATE INDEX IF NOT EXISTS idx_ai_jobs_user ON ai_processing_jobs(user_id);
 CREATE INDEX IF NOT EXISTS idx_image_templates_category ON image_templates(category);
 
+-- ========================================================
+-- PERSISTENT AI COPILOT CHAT & POSTER STATE HISTORY TABLES
+-- ========================================================
+
+CREATE TABLE IF NOT EXISTS assistant_messages (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+    sender VARCHAR(20) NOT NULL,
+    text TEXT DEFAULT '',
+    attachment JSONB,
+    operation VARCHAR(255),
+    preview_url TEXT,
+    download_url TEXT,
+    out_filename TEXT,
+    out_ext VARCHAR(32),
+    file_size BIGINT,
+    file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+    studio_template JSONB,
+    metadata JSONB DEFAULT '{}',
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS assistant_state (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    poster_state JSONB,
+    poster_template JSONB,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_assistant_messages_user ON assistant_messages(user_id, id);
+
 

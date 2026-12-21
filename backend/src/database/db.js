@@ -15,7 +15,9 @@ let initialized = false;
 export async function initDb() {
   if (initialized) return { activeMode };
 
-  const uploadDir = path.resolve(__dirname, '../../uploads');
+  const uploadDir = process.env.MEDIAVAULT_UPLOADS_DIR
+    ? path.resolve(process.env.MEDIAVAULT_UPLOADS_DIR)
+    : path.resolve(__dirname, '../../uploads');
   if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   }
@@ -39,7 +41,9 @@ export async function initDb() {
   }
 
   if (activeMode !== 'postgres') {
-    const dataDir = path.resolve(__dirname, '../../data/pglite_db');
+    const dataDir = process.env.MEDIAVAULT_DATA_DIR
+      ? path.resolve(process.env.MEDIAVAULT_DATA_DIR)
+      : path.resolve(__dirname, '../../data/pglite_db');
     let opened = false;
     try {
       if (fs.existsSync(dataDir)) {

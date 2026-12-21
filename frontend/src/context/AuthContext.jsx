@@ -23,7 +23,10 @@ export function AuthProvider({ children }) {
           }
         } catch (err) {
           console.error('Session verification error:', err);
-          logout();
+          // Only log out on explicit 401 unauthorized; preserve session on temporary network/restart errors
+          if (err?.response?.status === 401) {
+            logout();
+          }
         }
       }
       setLoading(false);

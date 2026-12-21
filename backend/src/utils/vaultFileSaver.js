@@ -18,7 +18,9 @@ export async function saveBufferAsMediaVaultFile(userId, buffer, originalName, o
     categoryOverride = null
   } = options;
 
-  const uploadDir = path.resolve(process.cwd(), 'uploads');
+  const uploadDir = process.env.MEDIAVAULT_UPLOADS_DIR
+    ? path.resolve(process.env.MEDIAVAULT_UPLOADS_DIR)
+    : path.resolve(process.cwd(), 'uploads');
   if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   }

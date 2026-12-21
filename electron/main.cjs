@@ -95,6 +95,13 @@ function startBackendIfNeeded(port) {
       FRONTEND_DIST_DIR: frontendDist
     };
 
+    // Persist DB & user uploads in OS AppData when packaged so updates never wipe history
+    if (app.isPackaged) {
+      const userDataDir = app.getPath('userData');
+      env.MEDIAVAULT_DATA_DIR = path.join(userDataDir, 'data', 'pglite_db');
+      env.MEDIAVAULT_UPLOADS_DIR = path.join(userDataDir, 'uploads');
+    }
+
     // Use bundled Electron runtime as Node when packaged (zero external Node.js needed!)
     const useElectronNode = app.isPackaged;
     const cmd = useElectronNode ? process.execPath : 'node';
