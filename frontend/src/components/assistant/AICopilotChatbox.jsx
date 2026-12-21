@@ -81,30 +81,6 @@ const VOICE_LANGUAGES = [
   { id: 'te-IN', label: 'తెలుగు', full: 'Telugu' }
 ];
 
-const QUICK_ACTIONS = [
-  { label: '🚀 Tech Symposium (Dark)', prompt: 'Tech Symposium 2027 poster ready panni tha' },
-  { label: '☀️ Tech Symposium (Light)', prompt: 'Tech Symposium 2027 light theme poster ready panni tha' },
-  { label: '🎄 Christmas Poster', prompt: 'Christmas Day Celebration poster ready panni tha' },
-  { label: '☀️ Light Theme', prompt: 'Light theme ah mathu' },
-  { label: '🌙 Dark Theme', prompt: 'Dark theme ah mathu' },
-  { label: '✏️ Edit Title', prompt: "Title ah 'AI Hackathon 2027' nu mathu" },
-  { label: '🖼️ Square Size', prompt: 'Square size ah mathu' },
-  { label: '🎙️ Txt to audio (MP3)', prompt: 'MediaVault digital asset management and universal converter. Txt to audio' },
-  { label: '🎬 Video to GIF', prompt: 'Video-va animated GIF-ah mathu' },
-  { label: '🎵 Extract Audio (MP3)', prompt: 'Extract audio from this video as MP3' },
-  { label: '🔄 Reverse GIF', prompt: 'Reverse this GIF boomerang animation' },
-  { label: '📊 Clean Excel Duplicates', prompt: 'Remove duplicate rows from Excel sheet' },
-  { label: '📦 Create ZIP Archive', prompt: 'Create compressed ZIP archive' },
-  { label: '📄 Word to PDF', prompt: 'Word to standardized PDF ah mathu' },
-  { label: '📑 PDF to Word (DOCX)', prompt: 'PDF to editable Word DOCX ah mathu' },
-  { label: '✨ Transparent Sticker', prompt: 'Itha WhatsApp Telegram standard transparent sticker ah mathi kudu' },
-  { label: '✂️ Background Remove', prompt: 'Background remove pannu, transparent PNG kudu' },
-  { label: '📄 Resume Ready பண்ணு (PDF)', prompt: 'Full Stack Software Engineer resume ready panni tha PDF-la' },
-  { label: '📝 Project Report (Word)', prompt: 'Cloud Computing pathi professional project report Word docx-la ready pannu' },
-  { label: '📊 Budget Tracker (Excel)', prompt: 'Monthly budget and expense tracker Excel sheet ready panni kudu' },
-  { label: '📽️ 12 Slides Dark Theme (PPT)', prompt: 'MediaVault pathi 12 slides dark theme elegant presentation ready panni tha' }
-];
-
 export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(initialOpen || standalone);
@@ -840,20 +816,6 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
           )}
 
           <div ref={messagesEndRef} />
-        </div>
-
-        {/* Quick Suggestion Chips */}
-        <div className="px-3 py-2 bg-white border-t border-surface-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {QUICK_ACTIONS.map((qa, i) => (
-            <button
-              key={i}
-              onClick={() => handleSendMessage(qa.prompt)}
-              disabled={isProcessing}
-              className="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-surface-100 hover:bg-purple-50 hover:text-purple-700 text-surface-700 border border-surface-200 transition-all cursor-pointer whitespace-nowrap"
-            >
-              {qa.label}
-            </button>
-          ))}
         </div>
 
         {/* Input Bar */}
