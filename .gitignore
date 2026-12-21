@@ -7,6 +7,8 @@ frontend/node_modules/
 # Production builds
 dist/
 */dist/
+dist-electron/
+release/
 build/
 */build/
 

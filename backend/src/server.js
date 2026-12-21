@@ -84,6 +84,21 @@ app.use('/api/converter', conversionRoutes);
 app.use('/api/assistant', assistantRoutes);
 app.use('/api/video', videoRoutes);
 
+// Serve built frontend SPA for desktop / production single-port mode
+const frontendDistDir = process.env.FRONTEND_DIST_DIR
+  ? path.resolve(process.env.FRONTEND_DIST_DIR)
+  : path.resolve(__dirname, '../../frontend/dist');
+
+if (fs.existsSync(path.join(frontendDistDir, 'index.html'))) {
+  app.use(express.static(frontendDistDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+      return next();
+    }
+    return res.sendFile(path.join(frontendDistDir, 'index.html'));
+  });
+}
+
 // Error Handling Middleware
 app.use(errorHandler);
 
