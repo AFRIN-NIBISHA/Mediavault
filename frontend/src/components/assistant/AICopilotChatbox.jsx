@@ -100,6 +100,9 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
   const [voiceNotice, setVoiceNotice] = useState('');
   const recognitionRef = useRef(null);
+  const voicesRef = useRef([]);
+  const speechSessionRef = useRef(0);
+  const speechTimerRef = useRef(null);
 
   // Active Poster State for multi-turn conversational editing
   const [activePosterState, setActivePosterState] = useState(null);
@@ -127,23 +130,148 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
     }
   }, [messages, isOpen]);
 
-  // Cleanup speech synthesis & mic on unmount
+  // Preload browser speech voices & cleanup speech synthesis / mic on unmount
   useEffect(() => {
+    const loadVoices = () => {
+      try {
+        const list = window.speechSynthesis?.getVoices() || [];
+        if (list.length) voicesRef.current = list;
+      } catch {}
+    };
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      loadVoices();
+      window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+    }
     return () => {
+      speechSessionRef.current += 1;
+      if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices);
+        try { window.speechSynthesis.cancel(); } catch {}
+      }
       try { recognitionRef.current?.stop(); } catch {}
-      try { window.speechSynthesis?.cancel(); } catch {}
     };
   }, []);
+
+  const detectCharScript = (ch) => {
+    const code = ch.codePointAt(0);
+    if (code >= 0x0B80 && code <= 0x0BFF) return 'ta-IN';
+    if (code >= 0x0900 && code <= 0x097F) return 'hi-IN';
+    if (code >= 0x0D00 && code <= 0x0D7F) return 'ml-IN';
+    if (code >= 0x0C00 && code <= 0x0C7F) return 'te-IN';
+    if ((code >= 0x0041 && code <= 0x005A) || (code >= 0x0061 && code <= 0x007A)) return 'en-IN';
+    return null; // neutral (space, digit, punctuation)
+  };
 
   const cleanTextForSpeech = (text = '') =>
     String(text)
       .replace(/\*\*|\*/g, '')
       .replace(/https?:\/\/\S+/g, '')
-      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]/gu, '')
+      .replace(/\s*\/\s*/g, ' or ')
+      .replace(/[—–]/g, ', ')
+      .replace(/\n+/g, '. ')
+      .replace(/[•●▪▸]/g, '. ')
+      .replace(/([!?:;,])\s*\./g, '$1')
+      .replace(/\.\s*\./g, '.')
+      .replace(/,\s*\./g, '.')
+      .replace(/\s+([.,!?;:])/g, '$1')
       .replace(/\s+/g, ' ')
       .trim();
 
+  const findBestVoice = (voices, langCode) => {
+    const target = langCode.toLowerCase();
+    const prefix = target.slice(0, 2);
+    if (prefix === 'en') {
+      return (
+        voices.find(v => v.lang?.toLowerCase() === 'en-in') ||
+        voices.find(v => v.lang?.toLowerCase() === 'en-us') ||
+        voices.find(v => v.lang?.toLowerCase() === 'en-gb') ||
+        voices.find(v => v.lang?.toLowerCase().startsWith('en')) ||
+        null
+      );
+    }
+    return (
+      voices.find(v => v.lang?.toLowerCase() === target) ||
+      voices.find(v => v.lang?.toLowerCase().startsWith(prefix)) ||
+      null
+    );
+  };
+
+  const chunkText = (str, maxLen = 170) => {
+    const text = str.trim();
+    if (!text) return [];
+    if (text.length <= maxLen) return [text];
+    const parts = text.match(/[^.!?]+[.!?]*/g) || [text];
+    const chunks = [];
+    let current = '';
+    for (const part of parts) {
+      const s = part.trim();
+      if (!s) continue;
+      if ((current + ' ' + s).trim().length <= maxLen) {
+        current = (current + ' ' + s).trim();
+      } else {
+        if (current) chunks.push(current);
+        if (s.length <= maxLen) {
+          current = s;
+        } else {
+          // Split overly long sentence cleanly on commas/spaces
+          const words = s.split(/\s+/);
+          let line = '';
+          for (const w of words) {
+            if ((line + ' ' + w).trim().length <= maxLen) {
+              line = (line + ' ' + w).trim();
+            } else {
+              if (line) chunks.push(line);
+              line = w;
+            }
+          }
+          current = line;
+        }
+      }
+    }
+    if (current) chunks.push(current);
+    return chunks;
+  };
+
+  const splitIntoSpeechSegments = (clean) => {
+    const rawSegments = [];
+    let currentLang = null;
+    let buf = '';
+
+    for (const ch of clean) {
+      const script = detectCharScript(ch);
+      if (script && currentLang && script !== currentLang) {
+        if (buf.trim()) rawSegments.push({ lang: currentLang, text: buf.trim() });
+        buf = ch;
+        currentLang = script;
+      } else {
+        if (script && !currentLang) currentLang = script;
+        buf += ch;
+      }
+    }
+    if (buf.trim()) {
+      rawSegments.push({ lang: currentLang || 'en-IN', text: buf.trim() });
+    }
+
+    // Remove empty punctuation-only segments and chunk long runs cleanly
+    const result = [];
+    for (const seg of rawSegments) {
+      const hasReadable = /[\p{L}\p{N}]/u.test(seg.text);
+      if (!hasReadable) continue;
+      for (const chunk of chunkText(seg.text)) {
+        result.push({ lang: seg.lang, text: chunk });
+      }
+    }
+    return result;
+  };
+
   const stopSpeaking = () => {
+    speechSessionRef.current += 1;
+    if (speechTimerRef.current) {
+      clearTimeout(speechTimerRef.current);
+      speechTimerRef.current = null;
+    }
     try { window.speechSynthesis?.cancel(); } catch {}
     setSpeakingMsgId(null);
   };
@@ -153,41 +281,88 @@ export function AICopilotChatbox({ initialOpen = false, standalone = false }) {
       setVoiceNotice('Voice playback is not supported in this browser.');
       return;
     }
-    const clean = cleanTextForSpeech(text);
-    if (!clean) return;
-
     if (speakingMsgId && msgId && speakingMsgId === msgId) {
       stopSpeaking();
       return;
     }
 
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(clean);
-      let speechLang = 'en-IN';
-      if (/[\u0B80-\u0BFF]/.test(clean)) speechLang = 'ta-IN';
-      else if (/[\u0D00-\u0D7F]/.test(clean)) speechLang = 'ml-IN';
-      else if (/[\u0C00-\u0C7F]/.test(clean)) speechLang = 'te-IN';
-      else if (/[\u0900-\u097F]/.test(clean)) speechLang = 'hi-IN';
+    const clean = cleanTextForSpeech(text);
+    if (!clean) return;
 
-      utterance.lang = speechLang;
-      utterance.rate = 1.0;
+    stopSpeaking();
+    const sessionId = speechSessionRef.current;
 
-      const langPrefix = speechLang.slice(0, 2);
-      const voices = window.speechSynthesis.getVoices() || [];
-      const matchedVoice =
-        voices.find(v => v.lang?.toLowerCase() === speechLang.toLowerCase()) ||
-        voices.find(v => v.lang?.toLowerCase().startsWith(langPrefix)) ||
-        voices.find(v => v.lang?.toLowerCase().startsWith('en'));
-      if (matchedVoice) utterance.voice = matchedVoice;
+    const run = () => {
+      if (sessionId !== speechSessionRef.current) return;
+      const liveVoices = window.speechSynthesis.getVoices() || [];
+      const voices = liveVoices.length ? liveVoices : voicesRef.current;
+      if (liveVoices.length) voicesRef.current = liveVoices;
 
-      utterance.onend = () => setSpeakingMsgId(null);
-      utterance.onerror = () => setSpeakingMsgId(null);
+      const segments = splitIntoSpeechSegments(clean);
+      const missingLangs = new Set();
+      const queue = [];
+
+      for (const seg of segments) {
+        const voice = findBestVoice(voices, seg.lang);
+        if (voice) {
+          queue.push({ text: seg.text, voice, lang: voice.lang || seg.lang });
+        } else if (seg.lang === 'en-IN') {
+          queue.push({ text: seg.text, voice: null, lang: 'en-IN' });
+        } else {
+          const langNames = { 'ta-IN': 'Tamil', 'hi-IN': 'Hindi', 'ml-IN': 'Malayalam', 'te-IN': 'Telugu' };
+          missingLangs.add(langNames[seg.lang] || seg.lang);
+        }
+      }
+
+      if (!queue.length) {
+        const missingList = Array.from(missingLangs).join(', ') || 'this language';
+        setVoiceNotice(`No ${missingList} voice is installed in this browser/OS. Try Microsoft Edge or install the Windows language pack.`);
+        setTimeout(() => setVoiceNotice(''), 5000);
+        setSpeakingMsgId(null);
+        return;
+      }
+
       setSpeakingMsgId(msgId);
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      setSpeakingMsgId(null);
-    }
+      let idx = 0;
+
+      const speakNext = () => {
+        if (sessionId !== speechSessionRef.current) return;
+        if (idx >= queue.length) {
+          setSpeakingMsgId(null);
+          return;
+        }
+        const item = queue[idx++];
+        const utterance = new SpeechSynthesisUtterance(item.text);
+        if (item.voice) {
+          utterance.voice = item.voice;
+          utterance.lang = item.voice.lang;
+        } else {
+          utterance.lang = item.lang;
+        }
+        utterance.rate = 0.98;
+        utterance.pitch = 1.0;
+
+        utterance.onend = () => {
+          if (sessionId !== speechSessionRef.current) return;
+          speakNext();
+        };
+        utterance.onerror = () => {
+          if (sessionId !== speechSessionRef.current) return;
+          speakNext();
+        };
+
+        try {
+          window.speechSynthesis.speak(utterance);
+        } catch {
+          setSpeakingMsgId(null);
+        }
+      };
+
+      speakNext();
+    };
+
+    // Short delay after cancel() avoids Chromium dropping/garbling the start of audio
+    speechTimerRef.current = setTimeout(run, 60);
   };
 
   const toggleVoiceInput = () => {
