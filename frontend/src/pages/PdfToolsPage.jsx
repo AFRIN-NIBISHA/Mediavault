@@ -111,8 +111,46 @@ export function PdfToolsPage() {
     }
   };
 
+  const handleDirectPhotoUpload = async (e) => {
+    const selectedFiles = Array.from(e.target.files || []);
+    if (selectedFiles.length === 0) return;
+
+    const formData = new FormData();
+    selectedFiles.forEach((f) => formData.append('files', f));
+
+    setProcessing(true);
+    try {
+      const res = await api.post('/files/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      const uploaded = res.data.files || (res.data.file ? [res.data.file] : []);
+      if (res.data.success && uploaded.length > 0) {
+        const uploadedIds = uploaded.map((f) => f.id);
+        setPhotos((prev) => [
+          ...uploaded,
+          ...prev.filter((p) => !uploadedIds.includes(p.id))
+        ]);
+        setSelectedPhotoIds((prev) => Array.from(new Set([...prev, ...uploadedIds])));
+        addToast(`Uploaded & selected ${uploaded.length} image(s)!`, 'success');
+        window.dispatchEvent(new CustomEvent('files-uploaded'));
+        await loadAssets();
+      } else {
+        addToast(res.data.message || 'Failed to upload images', 'error');
+      }
+    } catch (err) {
+      console.error('Direct photo upload failed:', err);
+      addToast(err.response?.data?.message || err.message || 'Failed to upload images', 'error');
+    } finally {
+      setProcessing(false);
+      e.target.value = '';
+    }
+  };
+
   useEffect(() => {
     loadAssets();
+    const handleRefresh = () => loadAssets();
+    window.addEventListener('files-uploaded', handleRefresh);
+    return () => window.removeEventListener('files-uploaded', handleRefresh);
   }, []);
 
   const handleMergeSubmit = async (e) => {
@@ -601,18 +639,44 @@ export function PdfToolsPage() {
             {/* 6. Images to PDF */}
             {activeTool === 'img2pdf' && (
               <form onSubmit={handleImagesToPdfSubmit} className="space-y-4 text-xs">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-surface-400">
-                  Convert Images to PDF
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-surface-400">
+                    Convert Images to PDF
+                  </h3>
+                  <label className="text-[11px] font-bold text-rose-600 hover:text-rose-700 cursor-pointer flex items-center gap-1 transition-colors shrink-0">
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Upload Images</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={handleDirectPhotoUpload}
+                    />
+                  </label>
+                </div>
                 <p className="text-surface-500">
                   Embeds photos sequentially into a unified multi-page PDF document.
                 </p>
 
                 <div className="space-y-1.5 max-h-48 overflow-y-auto border border-surface-200 dark:border-surface-800 p-2 rounded-xl">
                   {photos.length === 0 ? (
-                    <div className="p-3 text-center text-surface-400 text-xs">
-                      No photos uploaded yet. Upload images via the top Upload button first.
-                    </div>
+                    <label className="flex flex-col items-center justify-center gap-2 p-4 text-center rounded-xl border-2 border-dashed border-rose-200 dark:border-rose-800/60 bg-rose-50/40 dark:bg-rose-950/20 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shadow-sm">
+                        <Plus className="w-3.5 h-3.5" />
+                        Choose Images to Upload
+                      </span>
+                      <span className="text-[11px] text-surface-500">
+                        Select 1 or more PNG, JPG, or WebP photos
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        className="hidden"
+                        onChange={handleDirectPhotoUpload}
+                      />
+                    </label>
                   ) : (
                     photos.map(img => (
                       <label key={img.id} className="flex items-center space-x-2.5 p-1.5 rounded-lg hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer">
