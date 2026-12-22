@@ -74,6 +74,16 @@ export async function handleUniversalConvert(req, res, next) {
 
     let resultMeta = {};
 
+    // Friendly message when the uploaded file is already in the target format
+    if (ext === normTarget && !isSticker && !opts.reverse && !opts.quality && !opts.width && !opts.height) {
+      const hint = toolId === 'pptx-to-pdf'
+        ? ' Please upload a .PPTX or .PPT file for PowerPoint to PDF.'
+        : ' Please upload a different source format or choose another target tool.';
+      const err = new Error(`This file is already in .${ext.toUpperCase()} format.${hint}`);
+      err.statusCode = 400;
+      throw err;
+    }
+
     // 1. PDF conversions
     if (ext === 'pdf') {
       if (normTarget === 'docx' || normTarget === 'doc') {
