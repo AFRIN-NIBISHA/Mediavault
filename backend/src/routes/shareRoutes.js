@@ -4,7 +4,8 @@ import {
   getUserShares,
   revokeShare,
   getPublicSharedFile,
-  downloadPublicSharedFile
+  downloadPublicSharedFile,
+  previewPublicSharedFile
 } from '../controllers/shareController.js';
 import { authenticate } from '../middleware/auth.js';
 
@@ -12,6 +13,7 @@ const router = express.Router();
 
 // Public routes for recipients
 router.get('/public/:token', getPublicSharedFile);
+router.get('/public/:token/preview', previewPublicSharedFile);
 router.get('/public/:token/download', downloadPublicSharedFile);
 
 // Authenticated management routes

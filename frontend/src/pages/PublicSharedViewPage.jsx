@@ -4,14 +4,16 @@ import {
   FolderLock,
   Download,
   Lock,
-  Eye,
-  Calendar,
-  User,
   AlertCircle,
-  FileText
+  Copy,
+  Check,
+  Code2,
+  Eye,
+  Archive,
+  Volume2
 } from 'lucide-react';
 import api from '../services/api';
-import { formatBytes, formatDateTime, getFileIcon } from '../utils/formatters';
+import { formatBytes, getFileIcon } from '../utils/formatters';
 
 export function PublicSharedViewPage() {
   const { token } = useParams();
@@ -20,10 +22,15 @@ export function PublicSharedViewPage() {
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(true);
+  const [richPreview, setRichPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [htmlMode, setHtmlMode] = useState('visual');
 
   const fetchSharedFile = async (pwd = null) => {
     setLoading(true);
     setErrorMsg('');
+    setRichPreview(null);
     try {
       const res = await api.get(`/shares/public/${token}`, {
         params: pwd ? { password: pwd } : undefined
@@ -36,6 +43,17 @@ export function PublicSharedViewPage() {
         } else {
           setRequiresPassword(false);
           setData(res.data);
+          const f = res.data.file;
+          const ext = (f?.extension || '').toLowerCase();
+          const skipServerPreview = f?.fileCategory === 'photos' || f?.fileCategory === 'pdfs' || ext === 'pdf' ||
+            ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg', 'bmp', 'mp4', 'webm', 'mov', 'mkv', 'avi', 'mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext);
+          if (!skipServerPreview) {
+            setPreviewLoading(true);
+            api.get(`/shares/public/${token}/preview`, { params: pwd ? { password: pwd } : undefined })
+              .then((pr) => setRichPreview(pr.data?.preview || null))
+              .catch(() => setRichPreview(null))
+              .finally(() => setPreviewLoading(false));
+          }
         }
       }
     } catch (err) {
@@ -54,9 +72,23 @@ export function PublicSharedViewPage() {
     fetchSharedFile(password);
   };
 
+  const handleCopyText = () => {
+    if (!richPreview?.text) return;
+    navigator.clipboard.writeText(richPreview.text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   const file = data?.file;
-  const isImage = file?.fileCategory === 'photos';
-  const isPdf = file?.fileCategory === 'pdfs' || file?.extension === 'pdf';
+  const ext = (file?.extension || (file?.originalName || '').split('.').pop() || '').toLowerCase();
+  const pwdQuery = password ? `&password=${encodeURIComponent(password)}` : '';
+  const downloadHref = `/api/shares/public/${token}/download${password ? `?password=${encodeURIComponent(password)}` : ''}`;
+  const inlineHref = `/api/shares/public/${token}/download?inline=1${pwdQuery}`;
+
+  const isImage = file?.fileCategory === 'photos' || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg', 'bmp'].includes(ext);
+  const isPdf = file?.fileCategory === 'pdfs' || ext === 'pdf';
+  const isVideo = file?.fileCategory === 'videos' || ['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(ext);
+  const isAudio = file?.fileCategory === 'audio' || ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext);
 
   return (
     <div className="min-h-screen bg-surface-50 dark:bg-surface-950 flex flex-col justify-between">
@@ -149,7 +181,7 @@ export function PublicSharedViewPage() {
               </div>
 
               <a
-                href={`/api/shares/public/${token}/download${password ? `?password=${encodeURIComponent(password)}` : ''}`}
+                href={downloadHref}
                 className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95"
               >
                 <Download className="w-4 h-4" />
@@ -158,29 +190,142 @@ export function PublicSharedViewPage() {
             </div>
 
             {/* Visual stage preview */}
-            <div className="p-6">
-              <div className="h-[420px] rounded-2xl bg-surface-100 dark:bg-surface-950 flex items-center justify-center overflow-hidden">
+            <div className="p-6 pt-0">
+              <div className="min-h-[340px] max-h-[540px] rounded-2xl bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 flex items-center justify-center overflow-hidden">
                 {isImage && (
                   <img
-                    src={`/api/shares/public/${token}/download${password ? `?password=${encodeURIComponent(password)}` : ''}`}
+                    src={inlineHref}
                     alt={file.originalName}
-                    className="max-h-full max-w-full object-contain rounded-xl"
+                    className="max-h-[520px] max-w-full object-contain rounded-xl p-2"
                   />
                 )}
                 {isPdf && (
                   <iframe
-                    src={`/api/shares/public/${token}/download${password ? `?password=${encodeURIComponent(password)}` : ''}`}
+                    src={inlineHref}
                     title={file.originalName}
-                    className="w-full h-full border-none"
+                    className="w-full h-[520px] border-none bg-white"
                   />
                 )}
-                {!isImage && !isPdf && (
+                {isVideo && (
+                  <video controls src={inlineHref} className="w-full max-h-[500px] bg-black rounded-xl" />
+                )}
+                {isAudio && (
+                  <div className="w-full max-w-lg p-8 text-center space-y-4">
+                    <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-600 to-indigo-600 text-white flex items-center justify-center mx-auto shadow-lg">
+                      <Volume2 className="w-8 h-8" />
+                    </div>
+                    <p className="text-sm font-bold text-surface-900 dark:text-surface-100 truncate">{file.originalName}</p>
+                    <audio controls src={inlineHref} className="w-full" />
+                  </div>
+                )}
+                {!isImage && !isPdf && !isVideo && !isAudio && previewLoading && (
+                  <div className="text-center space-y-2 py-12">
+                    <div className="w-8 h-8 border-4 border-brand-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                    <p className="text-xs text-surface-500">Loading document preview...</p>
+                  </div>
+                )}
+                {!isImage && !isPdf && !isVideo && !isAudio && !previewLoading && richPreview?.kind === 'text' && (
+                  <div className="w-full h-full flex flex-col self-stretch bg-white dark:bg-surface-900">
+                    <div className="px-4 py-2.5 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between gap-2 bg-surface-50 dark:bg-surface-900/80">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-surface-500">
+                        Text Preview • {(richPreview.text || '').trim() ? (richPreview.text || '').trim().split(/\s+/).length : 0} words • {(richPreview.text || '').length} chars
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyText}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-200 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copied ? 'Copied!' : 'Copy Text'}
+                      </button>
+                    </div>
+                    <pre className="flex-1 p-5 text-xs sm:text-sm font-mono text-surface-800 dark:text-surface-100 whitespace-pre-wrap break-words overflow-y-auto max-h-[460px] leading-relaxed">
+                      {richPreview.text || '(Empty file)'}
+                    </pre>
+                  </div>
+                )}
+                {!isImage && !isPdf && !isVideo && !isAudio && !previewLoading && richPreview?.kind === 'html' && (
+                  <div className="w-full flex flex-col self-stretch bg-white dark:bg-surface-900">
+                    <div className="px-4 py-2 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-50 dark:bg-surface-900/80">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-surface-500">HTML Document Preview</span>
+                      <div className="flex items-center gap-1 bg-surface-200/70 dark:bg-surface-800 p-0.5 rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() => setHtmlMode('visual')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${htmlMode === 'visual' ? 'bg-white dark:bg-surface-700 text-purple-700 dark:text-purple-200 shadow-sm' : 'text-surface-500'}`}
+                        >
+                          <Eye className="w-3 h-3" /> Rendered
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHtmlMode('source')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${htmlMode === 'source' ? 'bg-white dark:bg-surface-700 text-purple-700 dark:text-purple-200 shadow-sm' : 'text-surface-500'}`}
+                        >
+                          <Code2 className="w-3 h-3" /> Source
+                        </button>
+                      </div>
+                    </div>
+                    {htmlMode === 'visual' ? (
+                      <iframe sandbox="" srcDoc={richPreview.text} title={file.originalName} className="w-full h-[460px] bg-white border-none" />
+                    ) : (
+                      <pre className="p-4 text-xs font-mono text-surface-800 dark:text-surface-100 whitespace-pre-wrap overflow-y-auto max-h-[460px]">{richPreview.text}</pre>
+                    )}
+                  </div>
+                )}
+                {!isImage && !isPdf && !isVideo && !isAudio && !previewLoading && richPreview?.kind === 'table' && (
+                  <div className="w-full self-stretch bg-white dark:bg-surface-900 overflow-auto max-h-[480px]">
+                    <div className="px-4 py-2 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/80 text-[11px] font-semibold uppercase tracking-wider text-surface-500">
+                      {richPreview.sheetName} • Showing {richPreview.rows.length} of {richPreview.totalLines} rows
+                    </div>
+                    <table className="w-full text-left border-collapse text-xs">
+                      <tbody>
+                        {richPreview.rows.map((row, ri) => (
+                          <tr key={ri} className={ri === 0 ? 'bg-purple-50 dark:bg-purple-950/50 font-bold text-purple-900 dark:text-purple-100' : ri % 2 === 0 ? 'bg-surface-50/70 dark:bg-surface-800/40' : ''}>
+                            {(Array.isArray(row) ? row : [row]).map((cell, ci) => (
+                              <td key={ci} className="px-3 py-2 border-b border-surface-200 dark:border-surface-800 text-surface-800 dark:text-surface-200 whitespace-nowrap">
+                                {String(cell ?? '')}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {!isImage && !isPdf && !isVideo && !isAudio && !previewLoading && richPreview?.kind === 'slides' && (
+                  <div className="w-full self-stretch p-4 space-y-2.5 overflow-y-auto max-h-[480px]">
+                    {richPreview.slides.map((s) => (
+                      <div key={s.index} className="p-3.5 rounded-xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800">
+                        <p className="text-[11px] font-bold text-purple-600 uppercase">Slide {s.index}</p>
+                        <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">{s.title}</p>
+                        {s.snippet && <p className="text-xs text-surface-500 mt-1">{s.snippet}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!isImage && !isPdf && !isVideo && !isAudio && !previewLoading && richPreview?.kind === 'archive' && (
+                  <div className="w-full self-stretch bg-white dark:bg-surface-900 overflow-y-auto max-h-[480px]">
+                    <div className="px-4 py-2.5 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/80 text-[11px] font-semibold uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
+                      <Archive className="w-3.5 h-3.5 text-purple-600" />
+                      Archive Contents ({richPreview.entries.length} files)
+                    </div>
+                    <ul className="divide-y divide-surface-200 dark:divide-surface-800 text-xs">
+                      {richPreview.entries.map((entry, idx) => (
+                        <li key={idx} className="px-4 py-2.5 flex items-center justify-between gap-4 text-surface-800 dark:text-surface-200">
+                          <span className="font-mono truncate">{entry.name}</span>
+                          {entry.size != null && <span className="text-surface-400 shrink-0">{formatBytes(entry.size)}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {!isImage && !isPdf && !isVideo && !isAudio && !previewLoading && !richPreview && (
                   <div className="text-center p-8 space-y-3">
                     <div className="w-16 h-16 rounded-2xl bg-white dark:bg-surface-900 flex items-center justify-center mx-auto shadow-subtle">
                       {getFileIcon(file.fileCategory, file.extension, 'w-8 h-8')}
                     </div>
                     <p className="text-xs text-surface-500 font-medium">
-                      Direct online preview unavailable for this format.
+                      Direct online preview unavailable for this format. Use Download File above to open it.
                     </p>
                   </div>
                 )}
