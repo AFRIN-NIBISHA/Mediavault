@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { ElegantSelect } from '../components/common/ElegantSelect';
 import {
   LayoutGrid,
   List,
@@ -246,24 +247,27 @@ export function AllFilesPage() {
             </div>
           )}
 
-          <select
+          <ElegantSelect
+            size="sm"
+            label="Sort Files"
+            className="min-w-[168px]"
             value={`${sortBy}-${order}`}
-            onChange={(e) => {
-              const [s, o] = e.target.value.split('-');
+            onChange={(val) => {
+              const [s, o] = String(val).split('-');
               const next = new URLSearchParams(searchParams);
               next.set('sortBy', s);
               next.set('order', o);
               setSearchParams(next);
             }}
-            className="px-3 py-1.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 text-xs font-medium text-surface-700 dark:text-surface-300 focus:outline-none"
-          >
-            <option value="created_at-desc">Newest First</option>
-            <option value="created_at-asc">Oldest First</option>
-            <option value="name-asc">Name (A - Z)</option>
-            <option value="name-desc">Name (Z - A)</option>
-            <option value="size-desc">Size (Largest)</option>
-            <option value="size-asc">Size (Smallest)</option>
-          </select>
+            options={[
+              { value: 'created_at-desc', label: 'Newest First', sub: 'Latest uploads on top' },
+              { value: 'created_at-asc', label: 'Oldest First', sub: 'Earliest uploads first' },
+              { value: 'name-asc', label: 'Name (A → Z)', sub: 'Alphabetical ascending' },
+              { value: 'name-desc', label: 'Name (Z → A)', sub: 'Alphabetical descending' },
+              { value: 'size-desc', label: 'Largest First', sub: 'Biggest files on top' },
+              { value: 'size-asc', label: 'Smallest First', sub: 'Lightest files first' }
+            ]}
+          />
 
           <div className="flex items-center bg-white dark:bg-surface-900 p-0.5 rounded-xl border border-surface-200 dark:border-surface-800">
             <button

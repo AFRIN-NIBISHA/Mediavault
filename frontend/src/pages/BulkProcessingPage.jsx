@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ElegantSelect } from '../components/common/ElegantSelect';
 import {
   Layers,
   Image,
@@ -164,15 +165,16 @@ export function BulkProcessingPage() {
               <label className="block text-[11px] font-semibold uppercase text-surface-500 mb-1.5">
                 Batch Operation Type
               </label>
-              <select
+              <ElegantSelect
+                label="Batch Operation"
                 value={jobType}
-                onChange={(e) => setJobType(e.target.value)}
-                className="w-full p-2.5 bg-surface-50 dark:bg-surface-800 rounded-xl border border-surface-200 dark:border-surface-700 font-semibold focus:outline-none"
-              >
-                <option value="batch_compress">Batch Compress Images (Quality optimization)</option>
-                <option value="batch_convert">Batch Convert Image Formats (JPG, WebP, PNG)</option>
-                <option value="batch_create_zip">Batch Archive to ZIP (JSZip Engine)</option>
-              </select>
+                onChange={(val) => setJobType(val)}
+                options={[
+                  { value: 'batch_compress', label: 'Batch Compress Images', sub: 'Smart quality optimization', glyph: 'CMP', badgeClass: 'from-violet-600 to-purple-600' },
+                  { value: 'batch_convert', label: 'Batch Convert Formats', sub: 'JPG, WebP, PNG conversion', glyph: 'CVT', badgeClass: 'from-indigo-600 to-blue-600' },
+                  { value: 'batch_create_zip', label: 'Batch Archive to ZIP', sub: 'High-speed JSZip engine', glyph: 'ZIP', badgeClass: 'from-amber-500 to-orange-600' }
+                ]}
+              />
             </div>
 
             {/* Quality Slider for Compression */}

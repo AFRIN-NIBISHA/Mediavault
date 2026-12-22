@@ -9,6 +9,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
+import { ElegantSelect } from '../common/ElegantSelect';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 
@@ -122,16 +123,17 @@ export function ShareModal({ isOpen, onClose, file }) {
             <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-wider mb-1.5">
               Link Expiration
             </label>
-            <select
+            <ElegantSelect
               value={expiresInDays}
-              onChange={(e) => setExpiresInDays(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-xs sm:text-sm font-medium focus:outline-none focus:border-brand-500"
-            >
-              <option value="1">Expires in 24 Hours</option>
-              <option value="7">Expires in 7 Days</option>
-              <option value="30">Expires in 30 Days</option>
-              <option value="never">Never Expire</option>
-            </select>
+              onChange={setExpiresInDays}
+              label="Link Expiration"
+              options={[
+                { value: '1', label: 'Expires in 24 Hours', sub: 'Short-lived secure share', glyph: '1d', badgeClass: 'from-amber-500 to-orange-600' },
+                { value: '7', label: 'Expires in 7 Days', sub: 'Recommended weekly link', glyph: '7d', badgeClass: 'from-purple-600 to-indigo-600' },
+                { value: '30', label: 'Expires in 30 Days', sub: 'Extended monthly access', glyph: '30', badgeClass: 'from-blue-600 to-cyan-600' },
+                { value: 'never', label: 'Never Expire', sub: 'Permanent active link', glyph: '∞', badgeClass: 'from-emerald-600 to-teal-600' }
+              ]}
+            />
           </div>
 
           {/* Password Protection Toggle */}

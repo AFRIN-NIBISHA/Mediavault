@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { ElegantSelect } from '../components/common/ElegantSelect';
 import {
   Sparkles,
   Wand2,
@@ -534,17 +535,19 @@ export function AIPhotoStudioPage() {
 
               <div className="grid grid-cols-2 gap-3 pt-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-surface-600 mb-1">Subject Position</label>
-                  <select
+                  <label className="block text-[11px] font-semibold text-surface-600 dark:text-surface-300 mb-1">Subject Position</label>
+                  <ElegantSelect
                     value={bgPosition}
-                    onChange={(e) => setBgPosition(e.target.value)}
-                    className="w-full p-2 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-xs"
-                  >
-                    <option value="center">Centered</option>
-                    <option value="bottomCenter">Bottom Center</option>
-                    <option value="bottomLeft">Bottom Left</option>
-                    <option value="bottomRight">Bottom Right</option>
-                  </select>
+                    onChange={setBgPosition}
+                    label="Subject Position"
+                    size="sm"
+                    options={[
+                      { value: 'center', label: 'Centered', sub: 'Balanced mid-frame placement', glyph: 'C', badgeClass: 'from-purple-600 to-indigo-600' },
+                      { value: 'bottomCenter', label: 'Bottom Center', sub: 'Grounded hero composition', glyph: 'BC', badgeClass: 'from-indigo-600 to-blue-600' },
+                      { value: 'bottomLeft', label: 'Bottom Left', sub: 'Rule-of-thirds left anchor', glyph: 'BL', badgeClass: 'from-fuchsia-600 to-purple-600' },
+                      { value: 'bottomRight', label: 'Bottom Right', sub: 'Rule-of-thirds right anchor', glyph: 'BR', badgeClass: 'from-violet-600 to-pink-600' }
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-surface-600 mb-1">Scale: {Math.round(bgScale * 100)}%</label>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ElegantSelect } from '../components/common/ElegantSelect';
 import {
   Palette,
   LayoutGrid,
@@ -453,34 +454,42 @@ export function DesignStudioPage() {
         <div className="space-y-6">
           {/* Photo selectors */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="p-4 bg-white dark:bg-surface-900 rounded-2xl border border-surface-200">
+            <div className="p-4 bg-white dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700">
               <span className="text-xs font-bold text-purple-600 uppercase tracking-wider block mb-2">
                 Photo A (Left / Base)
               </span>
-              <select
+              <ElegantSelect
                 value={compareLeft?.id || ''}
-                onChange={(e) => setCompareLeft(userPhotos.find(p => p.id === parseInt(e.target.value)))}
-                className="w-full p-2.5 rounded-xl border border-surface-200 bg-surface-50 text-xs"
-              >
-                {userPhotos.map(p => (
-                  <option key={p.id} value={p.id}>{p.original_name} ({formatBytes(p.file_size)})</option>
-                ))}
-              </select>
+                onChange={(val) => setCompareLeft(userPhotos.find(p => p.id === parseInt(val, 10)))}
+                placeholder="Select Photo A..."
+                label="Photo A (Left / Base)"
+                options={userPhotos.map((p) => ({
+                  value: p.id,
+                  label: p.original_name,
+                  sub: formatBytes(p.file_size),
+                  glyph: 'A',
+                  badgeClass: 'from-purple-600 to-indigo-600'
+                }))}
+              />
             </div>
 
-            <div className="p-4 bg-white dark:bg-surface-900 rounded-2xl border border-surface-200">
+            <div className="p-4 bg-white dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700">
               <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider block mb-2">
                 Photo B (Right / Modified)
               </span>
-              <select
+              <ElegantSelect
                 value={compareRight?.id || ''}
-                onChange={(e) => setCompareRight(userPhotos.find(p => p.id === parseInt(e.target.value)))}
-                className="w-full p-2.5 rounded-xl border border-surface-200 bg-surface-50 text-xs"
-              >
-                {userPhotos.map(p => (
-                  <option key={p.id} value={p.id}>{p.original_name} ({formatBytes(p.file_size)})</option>
-                ))}
-              </select>
+                onChange={(val) => setCompareRight(userPhotos.find(p => p.id === parseInt(val, 10)))}
+                placeholder="Select Photo B..."
+                label="Photo B (Right / Modified)"
+                options={userPhotos.map((p) => ({
+                  value: p.id,
+                  label: p.original_name,
+                  sub: formatBytes(p.file_size),
+                  glyph: 'B',
+                  badgeClass: 'from-emerald-600 to-teal-600'
+                }))}
+              />
             </div>
           </div>
 

@@ -32,6 +32,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { formatBytes } from '../utils/formatters';
 import { ConverterOutputPreview } from '../components/common/ConverterOutputPreview';
+import { ElegantSelect } from '../components/common/ElegantSelect';
 import { convertImageOffline, convertTextDataOffline } from '../utils/offlineConverter';
 
 const STUDIOS = [
@@ -754,17 +755,18 @@ export function UniversalConverterPage() {
                       <label className="block text-xs font-medium text-surface-600 mb-1.5">
                         Audio Bitrate
                       </label>
-                      <select
+                      <ElegantSelect
+                        label="Audio Bitrate"
                         value={bitrate}
-                        onChange={(e) => setBitrate(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border border-surface-300 rounded-xl text-surface-900 font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                      >
-                        <option value="320k">320 kbps (Studio Master)</option>
-                        <option value="256k">256 kbps (High Fidelity)</option>
-                        <option value="192k">192 kbps (Standard CD)</option>
-                        <option value="128k">128 kbps (Compact Web)</option>
-                        <option value="64k">64 kbps (Voice/Speech)</option>
-                      </select>
+                        onChange={(val) => setBitrate(val)}
+                        options={[
+                          { value: '320k', label: '320 kbps', sub: 'Studio Master Quality', glyph: 'HQ', badgeClass: 'from-violet-600 to-purple-600' },
+                          { value: '256k', label: '256 kbps', sub: 'High Fidelity', glyph: 'HD', badgeClass: 'from-indigo-600 to-blue-600' },
+                          { value: '192k', label: '192 kbps', sub: 'Standard CD Quality', glyph: 'CD', badgeClass: 'from-emerald-500 to-teal-600' },
+                          { value: '128k', label: '128 kbps', sub: 'Compact Web Streaming', glyph: 'WEB', badgeClass: 'from-amber-500 to-orange-600' },
+                          { value: '64k', label: '64 kbps', sub: 'Voice / Speech Optimized', glyph: 'VO', badgeClass: 'from-slate-500 to-slate-700' }
+                        ]}
+                      />
                     </div>
                   )}
 
@@ -808,18 +810,19 @@ export function UniversalConverterPage() {
                   <label className="block text-xs font-medium text-surface-600 mb-1.5">
                     Recognition Language
                   </label>
-                  <select
+                  <ElegantSelect
+                    label="Recognition Language"
                     value={ocrLanguage}
-                    onChange={(e) => setOcrLanguage(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-surface-300 rounded-xl text-surface-900 font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                  >
-                    <option value="eng">English (Latin Latin-1)</option>
-                    <option value="tam">Tamil</option>
-                    <option value="hin">Hindi</option>
-                    <option value="fra">French</option>
-                    <option value="deu">German</option>
-                    <option value="spa">Spanish</option>
-                  </select>
+                    onChange={(val) => setOcrLanguage(val)}
+                    options={[
+                      { value: 'eng', label: 'English', sub: 'Latin script • High accuracy', glyph: 'EN', badgeClass: 'from-violet-600 to-purple-600' },
+                      { value: 'tam', label: 'Tamil', sub: 'தமிழ் • Native script OCR', glyph: 'த', badgeClass: 'from-indigo-600 to-violet-600' },
+                      { value: 'hin', label: 'Hindi', sub: 'हिन्दी • Devanagari OCR', glyph: 'हि', badgeClass: 'from-amber-500 to-orange-600' },
+                      { value: 'fra', label: 'French', sub: 'Français • Accented Latin', glyph: 'FR', badgeClass: 'from-blue-500 to-indigo-600' },
+                      { value: 'deu', label: 'German', sub: 'Deutsch • Umlaut support', glyph: 'DE', badgeClass: 'from-emerald-500 to-teal-600' },
+                      { value: 'spa', label: 'Spanish', sub: 'Español • Full Latin OCR', glyph: 'ES', badgeClass: 'from-rose-500 to-pink-600' }
+                    ]}
+                  />
                 </div>
               )}
 
@@ -849,31 +852,33 @@ export function UniversalConverterPage() {
                       <label className="block text-xs font-medium text-surface-600 mb-1.5">
                         Spoken Voice Language
                       </label>
-                      <select
+                      <ElegantSelect
+                        label="Voice Language"
                         value={audioLanguage}
-                        onChange={(e) => setAudioLanguage(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border border-surface-300 rounded-xl text-surface-900 font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                      >
-                        <option value="en">English (Studio Voice)</option>
-                        <option value="ta">Tamil (தமிழ் குரல்)</option>
-                        <option value="hi">Hindi (हिन्दी आवाज़)</option>
-                        <option value="fr">French (Français)</option>
-                        <option value="de">German (Deutsch)</option>
-                        <option value="es">Spanish (Español)</option>
-                      </select>
+                        onChange={(val) => setAudioLanguage(val)}
+                        options={[
+                          { value: 'en', label: 'English', sub: 'Studio Neural Voice', glyph: 'EN', badgeClass: 'from-violet-600 to-purple-600' },
+                          { value: 'ta', label: 'Tamil', sub: 'தமிழ் குரல்', glyph: 'த', badgeClass: 'from-indigo-600 to-violet-600' },
+                          { value: 'hi', label: 'Hindi', sub: 'हिन्दी आवाज़', glyph: 'हि', badgeClass: 'from-amber-500 to-orange-600' },
+                          { value: 'fr', label: 'French', sub: 'Français', glyph: 'FR', badgeClass: 'from-blue-500 to-indigo-600' },
+                          { value: 'de', label: 'German', sub: 'Deutsch', glyph: 'DE', badgeClass: 'from-emerald-500 to-teal-600' },
+                          { value: 'es', label: 'Spanish', sub: 'Español', glyph: 'ES', badgeClass: 'from-rose-500 to-pink-600' }
+                        ]}
+                      />
                     </div>
 
                     <div>
                       <label className="block text-xs font-medium text-surface-600 mb-1.5">
                         Output Audio Format
                       </label>
-                      <select
+                      <ElegantSelect
                         value="mp3"
                         disabled
-                        className="w-full px-3 py-2 bg-surface-100 border border-surface-300 rounded-xl text-surface-600 font-medium focus:outline-none cursor-not-allowed"
-                      >
-                        <option value="mp3">MP3 (High Fidelity 24kHz Studio Audio)</option>
-                      </select>
+                        onChange={() => {}}
+                        options={[
+                          { value: 'mp3', label: 'MP3 Audio', sub: 'High Fidelity 24kHz Studio', glyph: 'MP3', badgeClass: 'from-slate-500 to-slate-700' }
+                        ]}
+                      />
                     </div>
                   </div>
                 </div>
@@ -887,34 +892,36 @@ export function UniversalConverterPage() {
                       <label className="block text-xs font-medium text-surface-600 mb-1.5">
                         Transcript Format
                       </label>
-                      <select
+                      <ElegantSelect
+                        label="Transcript Format"
                         value={targetFormat}
-                        onChange={(e) => setTargetFormat(e.target.value.toLowerCase())}
-                        className="w-full px-3 py-2 bg-white border border-surface-300 rounded-xl text-surface-900 font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                      >
-                        <option value="txt">TXT (Plain Text Document)</option>
-                        <option value="docx">DOCX (Microsoft Word Document)</option>
-                        <option value="srt">SRT (Subtitles with Timestamps)</option>
-                        <option value="json">JSON (Structured Timeline Data)</option>
-                      </select>
+                        onChange={(val) => setTargetFormat(String(val).toLowerCase())}
+                        options={[
+                          { value: 'txt', label: 'TXT Document', sub: 'Plain clean text', glyph: 'TXT', badgeClass: 'from-slate-600 to-slate-800' },
+                          { value: 'docx', label: 'Word DOCX', sub: 'Formatted editable document', glyph: 'DOC', badgeClass: 'from-blue-600 to-indigo-600' },
+                          { value: 'srt', label: 'SRT Subtitles', sub: 'Video caption timestamps', glyph: 'SRT', badgeClass: 'from-purple-600 to-fuchsia-600' },
+                          { value: 'json', label: 'JSON Data', sub: 'Structured timeline payload', glyph: '{}', badgeClass: 'from-emerald-500 to-teal-600' }
+                        ]}
+                      />
                     </div>
 
                     <div>
                       <label className="block text-xs font-medium text-surface-600 mb-1.5">
                         Audio Spoken Language
                       </label>
-                      <select
+                      <ElegantSelect
+                        label="Audio Spoken Language"
                         value={audioLanguage}
-                        onChange={(e) => setAudioLanguage(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border border-surface-300 rounded-xl text-surface-900 font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                      >
-                        <option value="eng">English (Global / Indian Accent)</option>
-                        <option value="tam">Tamil (தமிழ்)</option>
-                        <option value="hin">Hindi (हिन्दी)</option>
-                        <option value="fra">French (Français)</option>
-                        <option value="deu">German (Deutsch)</option>
-                        <option value="spa">Spanish (Español)</option>
-                      </select>
+                        onChange={(val) => setAudioLanguage(val)}
+                        options={[
+                          { value: 'eng', label: 'English', sub: 'Global / Indian Accent', glyph: 'EN', badgeClass: 'from-violet-600 to-purple-600' },
+                          { value: 'tam', label: 'Tamil', sub: 'தமிழ்', glyph: 'த', badgeClass: 'from-indigo-600 to-violet-600' },
+                          { value: 'hin', label: 'Hindi', sub: 'हिन्दी', glyph: 'हि', badgeClass: 'from-amber-500 to-orange-600' },
+                          { value: 'fra', label: 'French', sub: 'Français', glyph: 'FR', badgeClass: 'from-blue-500 to-indigo-600' },
+                          { value: 'deu', label: 'German', sub: 'Deutsch', glyph: 'DE', badgeClass: 'from-emerald-500 to-teal-600' },
+                          { value: 'spa', label: 'Spanish', sub: 'Español', glyph: 'ES', badgeClass: 'from-rose-500 to-pink-600' }
+                        ]}
+                      />
                     </div>
                   </div>
 

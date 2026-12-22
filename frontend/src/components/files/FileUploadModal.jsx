@@ -8,6 +8,7 @@ import {
   Folder
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
+import { ElegantSelect } from '../common/ElegantSelect';
 import api from '../../services/api';
 import { formatBytes } from '../../utils/formatters';
 import { useToast } from '../../context/ToastContext';
@@ -120,19 +121,25 @@ export function FileUploadModal({ isOpen, onClose, onUploadComplete, defaultFold
         <div className="flex items-center gap-3 bg-surface-50 dark:bg-surface-800/60 p-3 rounded-xl border border-surface-200 dark:border-surface-700">
           <Folder className="w-5 h-5 text-brand-500 flex-shrink-0" />
           <div className="flex-1">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-surface-500 mb-0.5">
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-surface-500 mb-1">
               Upload Destination Folder
             </label>
-            <select
+            <ElegantSelect
               value={selectedFolderId}
-              onChange={(e) => setSelectedFolderId(e.target.value)}
-              className="w-full bg-transparent text-sm font-medium text-surface-900 dark:text-surface-100 focus:outline-none cursor-pointer"
-            >
-              <option value="">Root (No folder)</option>
-              {folders.map(f => (
-                <option key={f.id} value={f.id}>{f.name}</option>
-              ))}
-            </select>
+              onChange={setSelectedFolderId}
+              label="Upload Destination Folder"
+              size="sm"
+              options={[
+                { value: '', label: 'Root (No folder)', sub: 'Store at top-level workspace', glyph: 'RT', badgeClass: 'from-slate-600 to-slate-800' },
+                ...folders.map((f) => ({
+                  value: f.id,
+                  label: f.name,
+                  sub: 'Vault folder',
+                  glyph: (f.name || 'FD').slice(0, 2).toUpperCase(),
+                  badgeClass: 'from-purple-600 to-indigo-600'
+                }))
+              ]}
+            />
           </div>
         </div>
 

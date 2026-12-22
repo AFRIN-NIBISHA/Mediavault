@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ElegantSelect } from '../components/common/ElegantSelect';
 import {
   FileText,
   Archive,
@@ -364,14 +365,15 @@ export function FileToolkitPage() {
                 <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-wider mb-1.5">
                   Naming Rule
                 </label>
-                <select
+                <ElegantSelect
                   value={renamePattern}
-                  onChange={(e) => setRenamePattern(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-xs focus:outline-none"
-                >
-                  <option value="number">Prefix + Original Name + Number (e.g. Doc_file_1)</option>
-                  <option value="replace">Prefix + Number Only (e.g. Doc_1, Doc_2)</option>
-                </select>
+                  onChange={setRenamePattern}
+                  label="Naming Rule"
+                  options={[
+                    { value: 'number', label: 'Prefix + Original Name + Number', sub: 'e.g. Doc_file_1, Doc_file_2', glyph: 'Aa', badgeClass: 'from-purple-600 to-indigo-600' },
+                    { value: 'replace', label: 'Prefix + Number Only', sub: 'e.g. Doc_1, Doc_2, Doc_3', glyph: '01', badgeClass: 'from-blue-600 to-cyan-600' }
+                  ]}
+                />
               </div>
 
               <div className="p-3 bg-surface-50 dark:bg-surface-800/40 rounded-xl text-xs text-surface-600 dark:text-surface-400">

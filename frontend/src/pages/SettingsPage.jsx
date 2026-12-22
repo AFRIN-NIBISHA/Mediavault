@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ElegantSelect } from '../components/common/ElegantSelect';
 import {
   Settings,
   User,
@@ -129,16 +130,17 @@ export function SettingsPage() {
             <label className="block text-[11px] font-semibold uppercase text-surface-500 mb-1.5">
               Recycle Bin Auto-Purge Schedule
             </label>
-            <select
-              value={trashDays}
-              onChange={(e) => setTrashDays(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-xs"
-            >
-              <option value="7">Auto purge after 7 Days</option>
-              <option value="14">Auto purge after 14 Days</option>
-              <option value="30">Auto purge after 30 Days (Recommended)</option>
-              <option value="60">Auto purge after 60 Days</option>
-            </select>
+            <ElegantSelect
+              label="Auto-Purge Schedule"
+              value={String(trashDays)}
+              onChange={(val) => setTrashDays(val)}
+              options={[
+                { value: '7', label: 'After 7 Days', sub: 'Weekly cleanup', glyph: '7d', badgeClass: 'from-rose-500 to-orange-500' },
+                { value: '14', label: 'After 14 Days', sub: 'Bi-weekly cleanup', glyph: '14d', badgeClass: 'from-amber-500 to-orange-600' },
+                { value: '30', label: 'After 30 Days', sub: 'Recommended safety window', glyph: '30d', badgeClass: 'from-emerald-500 to-teal-600' },
+                { value: '60', label: 'After 60 Days', sub: 'Extended recovery', glyph: '60d', badgeClass: 'from-indigo-600 to-purple-600' }
+              ]}
+            />
           </div>
 
           <button

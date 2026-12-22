@@ -15,6 +15,7 @@ import {
 import api from '../services/api';
 import { formatBytes } from '../utils/formatters';
 import { useToast } from '../context/ToastContext';
+import { ElegantSelect } from '../components/common/ElegantSelect';
 
 export function PdfToolsPage() {
   const [pdfs, setPdfs] = useState([]);
@@ -317,28 +318,21 @@ export function PdfToolsPage() {
           </label>
         </div>
 
-        <select
+        <ElegantSelect
+          label="PDF Document"
+          size="sm"
           value={selectedPdfId}
-          onChange={(e) => setSelectedPdfId(e.target.value)}
-          className="w-full p-2.5 bg-surface-50 dark:bg-surface-800 rounded-xl border border-surface-200 dark:border-surface-700 text-xs font-semibold text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 cursor-pointer"
-        >
-          {pdfs.length === 0 ? (
-            <option value="" disabled>
-              ⚠️ No PDF uploaded yet — Click "+ Upload New PDF" above
-            </option>
-          ) : (
-            <>
-              <option value="" disabled>
-                -- Select a PDF Document ({pdfs.length} available) --
-              </option>
-              {pdfs.map(p => (
-                <option key={p.id} value={p.id}>
-                  📄 {p.original_name} ({formatBytes(p.file_size)})
-                </option>
-              ))}
-            </>
-          )}
-        </select>
+          disabled={pdfs.length === 0}
+          placeholder={pdfs.length === 0 ? 'No PDF uploaded yet' : `Select a PDF (${pdfs.length} available)`}
+          onChange={(val) => setSelectedPdfId(val)}
+          options={pdfs.map((p) => ({
+            value: p.id,
+            label: p.original_name,
+            sub: formatBytes(p.file_size),
+            glyph: 'PDF',
+            badgeClass: 'from-rose-500 to-red-600'
+          }))}
+        />
 
         {/* If no PDFs exist, show empty dropzone prompt */}
         {pdfs.length === 0 && (
