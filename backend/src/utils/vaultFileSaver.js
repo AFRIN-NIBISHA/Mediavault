@@ -9,6 +9,28 @@ import { recalculateUserStorage } from '../services/storageService.js';
 import { getFileCategory } from './constants.js';
 
 /**
+ * Resolve a user's default folder (Documents / Photos) when no folder is explicitly chosen
+ */
+export async function resolveDefaultFolderId(userId, category) {
+  const folderName =
+    category === 'photos'
+      ? 'Photos'
+      : (category === 'documents' || category === 'pdfs')
+        ? 'Documents'
+        : null;
+  if (!folderName) return null;
+  try {
+    const res = await query(
+      `SELECT id FROM folders WHERE user_id = $1 AND LOWER(name) = LOWER($2) ORDER BY id ASC LIMIT 1`,
+      [userId, folderName]
+    );
+    return res.rows[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Persists an in-memory or generated buffer as a first-class MediaVault file
  */
 export async function saveBufferAsMediaVaultFile(userId, buffer, originalName, options = {}) {
@@ -46,12 +68,15 @@ export async function saveBufferAsMediaVaultFile(userId, buffer, originalName, o
   const safeOriginalName = (originalName || 'file').substring(0, 240);
   const safeSummary = (summary || 'Created in AI Studio').substring(0, 500);
 
+  // Auto-file unfiled PDFs/Documents into "Documents" and images into "Photos"
+  const resolvedFolderId = folderId || await resolveDefaultFolderId(userId, category);
+
   // Insert into files table
   const fileRes = await query(
     `INSERT INTO files (user_id, folder_id, filename, original_name, file_path, file_size, mime_type, file_category, extension, file_hash, perceptual_hash)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING *`,
-    [userId, folderId, filename, safeOriginalName, filePath, fileSize, mimeType, category, ext, sha256, pHash]
+    [userId, resolvedFolderId, filename, safeOriginalName, filePath, fileSize, mimeType, category, ext, sha256, pHash]
   );
   const file = fileRes.rows[0];
 

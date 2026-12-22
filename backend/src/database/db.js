@@ -85,6 +85,30 @@ export async function initDb() {
     // Non-blocking if already altered
   }
 
+  // One-time safe organization: file unfiled PDFs/Documents into user's "Documents" folder
+  // and unfiled images into user's "Photos" folder so folder counts always reflect real contents.
+  try {
+    await exec(`
+      UPDATE files f
+      SET folder_id = fd.id
+      FROM folders fd
+      WHERE f.folder_id IS NULL
+        AND f.user_id = fd.user_id
+        AND LOWER(fd.name) = 'documents'
+        AND f.file_category IN ('documents', 'pdfs');
+
+      UPDATE files f
+      SET folder_id = fd.id
+      FROM folders fd
+      WHERE f.folder_id IS NULL
+        AND f.user_id = fd.user_id
+        AND LOWER(fd.name) = 'photos'
+        AND f.file_category = 'photos';
+    `);
+  } catch (orgErr) {
+    // Non-blocking if folders not yet created
+  }
+
   initialized = true;
 
   // Seed default templates if missing

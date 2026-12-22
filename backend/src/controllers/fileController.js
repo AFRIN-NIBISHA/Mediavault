@@ -8,6 +8,7 @@ import { getImageMetadata } from '../services/imageService.js';
 import { getPdfInfo } from '../services/pdfService.js';
 import { recalculateUserStorage, logActivity, removeFileFromDisk } from '../services/storageService.js';
 import { createZipArchive } from '../services/zipService.js';
+import { resolveDefaultFolderId } from '../utils/vaultFileSaver.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,12 +41,15 @@ export async function uploadFiles(req, res) {
         pHash = await calculatePerceptualHash(filePath);
       }
 
+      // Auto-file unfiled PDFs/Documents into "Documents" and images into "Photos"
+      const targetFolderId = folderId || await resolveDefaultFolderId(userId, category);
+
       // Insert file record
       const fileRes = await query(
         `INSERT INTO files (user_id, folder_id, filename, original_name, file_path, file_size, mime_type, file_category, extension, file_hash, perceptual_hash)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING *`,
-        [userId, folderId, file.filename, file.originalname, filePath, fileSize, file.mimetype, category, ext, sha256, pHash]
+        [userId, targetFolderId, file.filename, file.originalname, filePath, fileSize, file.mimetype, category, ext, sha256, pHash]
       );
       const insertedFile = fileRes.rows[0];
 
