@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { formatBytes } from '../utils/formatters';
+import { ConverterOutputPreview } from '../components/common/ConverterOutputPreview';
 import { convertImageOffline, convertTextDataOffline } from '../utils/offlineConverter';
 
 const STUDIOS = [
@@ -319,9 +320,11 @@ export function UniversalConverterPage() {
         setProgressStatus('Compression Complete!');
         setResult({
           type: 'file',
+          fileId: response.data.file?.id,
           downloadUrl: response.data.downloadUrl,
+          previewUrl: response.data.file?.id ? `/api/files/${response.data.file.id}/preview` : response.data.downloadUrl,
           filename: response.data.file?.original_name || 'compressed-output',
-          size: response.data.file?.size,
+          size: response.data.file?.file_size || response.data.file?.size,
           ratio: response.data.ratio
         });
       } else if (selectedTool.id === 'create-zip-bundle') {
@@ -338,9 +341,11 @@ export function UniversalConverterPage() {
         setProgressStatus('Archive Packed Successfully!');
         setResult({
           type: 'file',
+          fileId: response.data.file?.id,
           downloadUrl: response.data.downloadUrl,
+          previewUrl: response.data.file?.id ? `/api/files/${response.data.file.id}/preview` : response.data.downloadUrl,
           filename: response.data.file?.original_name,
-          size: response.data.size
+          size: response.data.size || response.data.file?.file_size
         });
       } else if (selectedTool.id === 'extract-zip-bundle') {
         appendSourceFile();
@@ -376,10 +381,11 @@ export function UniversalConverterPage() {
         setProgressStatus('Processing Complete!');
         setResult({
           type: 'file',
+          fileId: response.data.file?.id,
           downloadUrl: response.data.downloadUrl,
-          previewUrl: response.data.previewUrl || response.data.downloadUrl,
+          previewUrl: response.data.previewUrl || (response.data.file?.id ? `/api/files/${response.data.file.id}/preview` : response.data.downloadUrl),
           filename: response.data.filename,
-          size: response.data.file?.size,
+          size: response.data.file?.file_size || response.data.file?.size || response.data.size,
           metadata: response.data.metadata
         });
       }
@@ -1216,23 +1222,10 @@ export function UniversalConverterPage() {
                 </div>
               )}
 
-              {/* Standard File Result */}
+              {/* Standard File Result — Live Universal Preview for ALL Formats */}
               {result.type === 'file' && (
                 <div className="space-y-4">
-                  {['webp', 'png', 'jpg', 'jpeg', 'gif'].some(ext => result.filename?.toLowerCase().endsWith(ext)) && (
-                    <div className="flex flex-col items-center justify-center p-4 bg-surface-50 rounded-2xl border border-surface-200">
-                      <div className="p-4 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:12px_12px] rounded-2xl border border-surface-200 shadow-sm flex items-center justify-center min-w-[180px] min-h-[180px]">
-                        <img
-                          src={result.previewUrl || result.downloadUrl}
-                          alt="Converted Output Preview"
-                          className="max-h-60 max-w-full object-contain rounded-xl drop-shadow-lg"
-                        />
-                      </div>
-                      <span className="text-xs font-semibold text-surface-500 mt-2.5">
-                        {selectedTool.studio === 'sticker' ? '512×512 Transparent WebP Sticker Preview' : 'Image Preview'}
-                      </span>
-                    </div>
-                  )}
+                  <ConverterOutputPreview result={result} selectedTool={selectedTool} />
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-surface-50 rounded-2xl border border-surface-200">
                     <div className="space-y-1">

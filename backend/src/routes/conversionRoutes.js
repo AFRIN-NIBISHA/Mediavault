@@ -7,7 +7,8 @@ import {
   handleTextToAudio,
   getToolsCatalog,
   handleCreateArchive,
-  handleExtractArchive
+  handleExtractArchive,
+  handleContentPreview
 } from '../controllers/conversionController.js';
 import { authenticate } from '../middleware/auth.js';
 import { uploadSingle, uploadMultiple } from '../middleware/upload.js';
@@ -27,6 +28,7 @@ router.post('/ocr', uploadSingle, handleOcr);
 router.post('/compress', uploadSingle, handleCompression);
 router.post('/archive/create', uploadMultiple, handleCreateArchive);
 router.post('/archive/extract', uploadSingle, handleExtractArchive);
+router.get('/preview/:fileId', handleContentPreview);
 
 export default router;
 

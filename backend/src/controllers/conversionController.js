@@ -4,6 +4,9 @@ import { v4 as uuidv4 } from 'uuid';
 import * as conversionService from '../services/conversionService.js';
 import { saveBufferAsMediaVaultFile } from '../utils/vaultFileSaver.js';
 import { query } from '../database/db.js';
+import mammoth from 'mammoth';
+import XLSX from 'xlsx';
+import JSZip from 'jszip';
 
 // Resolve source file from req.file or req.body.fileId
 async function resolveInput(req) {
@@ -563,5 +566,92 @@ export async function handleExtractArchive(req, res, next) {
     });
   } catch (err) {
     next(err);
+  }
+}
+
+/**
+ * Rich server-side content preview for Office documents (DOCX, XLSX, PPTX) and ZIP archives
+ */
+export async function handleContentPreview(req, res, next) {
+  try {
+    const fileId = parseInt(req.params.fileId, 10);
+    if (Number.isNaN(fileId)) {
+      return res.status(400).json({ success: false, message: 'Invalid file ID.' });
+    }
+    const fRes = await query(
+      'SELECT id, original_name, file_path, extension FROM files WHERE id = $1 AND user_id = $2',
+      [fileId, req.user.id]
+    );
+    if (fRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'File not found.' });
+    }
+    const file = fRes.rows[0];
+    if (!fs.existsSync(file.file_path)) {
+      return res.status(404).json({ success: false, message: 'File missing on disk.' });
+    }
+
+    const ext = (file.extension || path.extname(file.original_name).replace('.', '')).toLowerCase();
+
+    if (ext === 'docx' || ext === 'doc') {
+      const result = await mammoth.extractRawText({ path: file.file_path });
+      return res.json({
+        success: true,
+        preview: { kind: 'text', text: (result.value || '').slice(0, 15000) }
+      });
+    }
+
+    if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') {
+      const wb = XLSX.readFile(file.file_path);
+      const sheetName = wb.SheetNames[0];
+      const rows = sheetName
+        ? XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' })
+        : [];
+      return res.json({
+        success: true,
+        preview: {
+          kind: 'table',
+          sheetName,
+          rows: rows.slice(0, 40),
+          totalLines: rows.length
+        }
+      });
+    }
+
+    if (ext === 'pptx') {
+      const zip = await JSZip.loadAsync(fs.readFileSync(file.file_path));
+      const slideNames = Object.keys(zip.files)
+        .filter((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k))
+        .sort((a, b) => parseInt(a.match(/slide(\d+)\.xml/i)[1], 10) - parseInt(b.match(/slide(\d+)\.xml/i)[1], 10));
+
+      const slides = [];
+      for (let i = 0; i < Math.min(slideNames.length, 30); i++) {
+        const xml = await zip.file(slideNames[i]).async('text');
+        const runs = [...xml.matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)]
+          .map((m) => m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim())
+          .filter(Boolean);
+        slides.push({
+          index: i + 1,
+          title: runs[0] || `Slide ${i + 1}`,
+          snippet: runs.slice(1).join(' • ').slice(0, 180)
+        });
+      }
+      return res.json({ success: true, preview: { kind: 'slides', slides } });
+    }
+
+    if (ext === 'zip') {
+      const zip = await JSZip.loadAsync(fs.readFileSync(file.file_path));
+      const entries = Object.values(zip.files)
+        .filter((entry) => !entry.dir)
+        .slice(0, 80)
+        .map((entry) => ({
+          name: entry.name,
+          size: entry._data?.uncompressedSize ?? null
+        }));
+      return res.json({ success: true, preview: { kind: 'archive', entries } });
+    }
+
+    return res.json({ success: true, preview: null });
+  } catch (err) {
+    return next(err);
   }
 }
