@@ -201,7 +201,9 @@ export function ShareModal({ isOpen, onClose, file }) {
                 Share Link is Active
               </p>
               <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
-                Anyone with this link can view this file.
+                {accessType === 'download'
+                  ? 'Anyone with this link can view and download this file.'
+                  : 'Anyone with this link can view this file only (downloading disabled).'}
               </p>
             </div>
           </div>

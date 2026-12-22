@@ -199,6 +199,13 @@ export async function downloadPublicSharedFile(req, res) {
       }
     }
 
+    if (!isInline && share.access_type !== 'download') {
+      return res.status(403).json({
+        success: false,
+        message: 'Download is disabled for this View Only shared link.'
+      });
+    }
+
     if (!fs.existsSync(share.file_path)) {
       return res.status(404).json({ success: false, message: 'Physical file is unavailable.' });
     }

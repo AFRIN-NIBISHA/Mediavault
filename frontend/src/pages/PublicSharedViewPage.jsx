@@ -87,10 +87,12 @@ export function PublicSharedViewPage() {
   };
 
   const file = data?.file;
+  const canDownload = file?.accessType === 'download';
   const ext = (file?.extension || (file?.originalName || '').split('.').pop() || '').toLowerCase();
   const pwdQuery = password ? `&password=${encodeURIComponent(password)}` : '';
   const downloadHref = `/api/shares/public/${token}/download${password ? `?password=${encodeURIComponent(password)}` : ''}`;
   const inlineHref = `/api/shares/public/${token}/download?inline=1${pwdQuery}`;
+  const pdfInlineHref = canDownload ? inlineHref : `${inlineHref}#toolbar=0&navpanes=0`;
 
   const isImage = file?.fileCategory === 'photos' || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg', 'bmp'].includes(ext);
   const isPdf = file?.fileCategory === 'pdfs' || ext === 'pdf';
@@ -187,34 +189,52 @@ export function PublicSharedViewPage() {
                 </div>
               </div>
 
-              <a
-                href={downloadHref}
-                className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95"
-              >
-                <Download className="w-4 h-4" />
-                <span>Download File</span>
-              </a>
+              {canDownload ? (
+                <a
+                  href={downloadHref}
+                  className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-md flex items-center justify-center gap-2 transition-all transform active:scale-95"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download File</span>
+                </a>
+              ) : (
+                <span className="px-4 py-2 rounded-xl bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-200 text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0">
+                  <Eye className="w-4 h-4" />
+                  <span>View Only</span>
+                </span>
+              )}
             </div>
 
             {/* Visual stage preview */}
             <div className="p-6 pt-0">
-              <div className="min-h-[340px] max-h-[540px] rounded-2xl bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 flex items-center justify-center overflow-hidden">
+              <div
+                onContextMenu={(e) => { if (!canDownload) e.preventDefault(); }}
+                className={`min-h-[340px] max-h-[540px] rounded-2xl bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 flex items-center justify-center overflow-hidden ${!canDownload ? 'select-none' : ''}`}
+              >
                 {isImage && (
                   <img
                     src={inlineHref}
                     alt={file.originalName}
-                    className="max-h-[520px] max-w-full object-contain rounded-xl p-2"
+                    draggable={canDownload}
+                    onContextMenu={(e) => { if (!canDownload) e.preventDefault(); }}
+                    className={`max-h-[520px] max-w-full object-contain rounded-xl p-2 ${!canDownload ? 'select-none' : ''}`}
                   />
                 )}
                 {isPdf && (
                   <iframe
-                    src={inlineHref}
+                    src={pdfInlineHref}
                     title={file.originalName}
                     className="w-full h-[520px] border-none bg-white"
                   />
                 )}
                 {isVideo && (
-                  <video controls src={inlineHref} className="w-full max-h-[500px] bg-black rounded-xl" />
+                  <video
+                    controls
+                    controlsList={canDownload ? undefined : 'nodownload'}
+                    disablePictureInPicture={!canDownload}
+                    src={inlineHref}
+                    className="w-full max-h-[500px] bg-black rounded-xl"
+                  />
                 )}
                 {isAudio && (
                   <div className="w-full max-w-lg p-8 text-center space-y-4">
@@ -222,7 +242,7 @@ export function PublicSharedViewPage() {
                       <Volume2 className="w-8 h-8" />
                     </div>
                     <p className="text-sm font-bold text-surface-900 dark:text-surface-100 truncate">{file.originalName}</p>
-                    <audio controls src={inlineHref} className="w-full" />
+                    <audio controls controlsList={canDownload ? undefined : 'nodownload'} src={inlineHref} className="w-full" />
                   </div>
                 )}
                 {!isImage && !isPdf && !isVideo && !isAudio && previewLoading && (
@@ -237,14 +257,16 @@ export function PublicSharedViewPage() {
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-surface-500">
                         Text Preview • {(richPreview.text || '').trim() ? (richPreview.text || '').trim().split(/\s+/).length : 0} words • {(richPreview.text || '').length} chars
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleCopyText}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-200 text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                        {copied ? 'Copied!' : 'Copy Text'}
-                      </button>
+                      {canDownload && (
+                        <button
+                          type="button"
+                          onClick={handleCopyText}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-200 text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copied ? 'Copied!' : 'Copy Text'}
+                        </button>
+                      )}
                     </div>
                     <pre className="flex-1 p-5 text-xs sm:text-sm font-mono text-surface-800 dark:text-surface-100 whitespace-pre-wrap break-words overflow-y-auto max-h-[460px] leading-relaxed">
                       {richPreview.text || '(Empty file)'}
@@ -332,7 +354,9 @@ export function PublicSharedViewPage() {
                       {getFileIcon(file.fileCategory, file.extension, 'w-8 h-8')}
                     </div>
                     <p className="text-xs text-surface-500 font-medium">
-                      Direct online preview unavailable for this format. Use Download File above to open it.
+                      {canDownload
+                        ? 'Direct online preview unavailable for this format. Use Download File above to open it.'
+                        : 'Direct online preview unavailable for this format. Downloading is disabled on View Only links.'}
                     </p>
                   </div>
                 )}
