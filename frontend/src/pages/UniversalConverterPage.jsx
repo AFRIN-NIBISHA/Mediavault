@@ -381,7 +381,7 @@ export function UniversalConverterPage() {
           watermarkText,
           bitrate,
           toolId: selectedTool.id,
-          asSticker: selectedTool.studio === 'sticker' || selectedTool.id === 'create-sticker',
+          asSticker: selectedTool.id === 'create-sticker' || selectedTool.id === 'gif-to-sticker',
           reverse: selectedTool.id === 'gif-reverse'
         }));
 
@@ -418,7 +418,7 @@ export function UniversalConverterPage() {
           if (isImageConvert) {
             offlineRes = await convertImageOffline(selectedFile, targetFormat, {
               quality,
-              asSticker: selectedTool.studio === 'sticker' || selectedTool.id === 'create-sticker'
+              asSticker: selectedTool.id === 'create-sticker' || selectedTool.id === 'gif-to-sticker'
             });
           } else {
             offlineRes = await convertTextDataOffline(selectedFile, targetFormat);

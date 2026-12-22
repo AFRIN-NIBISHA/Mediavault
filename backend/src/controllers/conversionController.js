@@ -66,9 +66,9 @@ export async function handleUniversalConvert(req, res, next) {
     const cleanBaseName = path.parse(input.originalName).name;
     const normTarget = targetFormat.toLowerCase().replace('.', '');
     const isSticker = normTarget === 'sticker' ||
-                      opts.asSticker ||
                       toolId === 'create-sticker' ||
-                      toolId.includes('sticker');
+                      toolId === 'gif-to-sticker' ||
+                      (Boolean(opts.asSticker) && toolId !== 'sticker-to-png' && toolId !== 'sticker-to-jpg' && !['png', 'jpg', 'jpeg'].includes(normTarget));
 
     const outExt = isSticker ? 'webp' : normTarget;
     const outFilename = `${cleanBaseName}${isSticker ? '-sticker' : ''}.${outExt}`;
@@ -77,8 +77,10 @@ export async function handleUniversalConvert(req, res, next) {
 
     let resultMeta = {};
 
+    const isSameFormatUtility = toolId === 'pdf-watermark' || toolId === 'xlsx-dedup' || toolId === 'pdf-compress' || toolId === 'gif-reverse';
+
     // Friendly message when the uploaded file is already in the target format
-    if (ext === normTarget && !isSticker && !opts.reverse && !opts.quality && !opts.width && !opts.height) {
+    if (ext === normTarget && !isSticker && !isSameFormatUtility && !opts.reverse && !opts.quality && !opts.width && !opts.height) {
       const hint = toolId === 'pptx-to-pdf'
         ? ' Please upload a .PPTX or .PPT file for PowerPoint to PDF.'
         : ' Please upload a different source format or choose another target tool.';
@@ -89,7 +91,11 @@ export async function handleUniversalConvert(req, res, next) {
 
     // 1. PDF conversions
     if (ext === 'pdf') {
-      if (normTarget === 'docx' || normTarget === 'doc') {
+      if (toolId === 'pdf-watermark' || (normTarget === 'pdf' && opts.watermarkText)) {
+        resultMeta = await conversionService.watermarkPdf(input.filePath, tempOutputPath, opts.watermarkText || 'CONFIDENTIAL');
+      } else if (toolId === 'pdf-compress') {
+        resultMeta = await conversionService.compressPdf(input.filePath, tempOutputPath);
+      } else if (normTarget === 'docx' || normTarget === 'doc') {
         resultMeta = await conversionService.convertPdfToWord(input.filePath, tempOutputPath);
       } else if (normTarget === 'xlsx' || normTarget === 'csv') {
         resultMeta = await conversionService.convertPdfToExcel(input.filePath, tempOutputPath);
@@ -119,14 +125,18 @@ export async function handleUniversalConvert(req, res, next) {
     }
     // 3. Excel conversions
     else if (['xlsx', 'xls', 'csv'].includes(ext)) {
-      resultMeta = await conversionService.convertExcel(input.filePath, normTarget, tempOutputPath);
+      if (toolId === 'xlsx-dedup' || normTarget === 'xlsx') {
+        resultMeta = await conversionService.deduplicateExcel(input.filePath, tempOutputPath);
+      } else {
+        resultMeta = await conversionService.convertExcel(input.filePath, normTarget, tempOutputPath);
+      }
     }
     // 4. PowerPoint conversions
     else if (ext === 'pptx' || ext === 'ppt') {
       resultMeta = await conversionService.convertPowerPoint(input.filePath, normTarget, tempOutputPath);
     }
     // 5. Image conversions & Stickers
-    else if (['jpg', 'jpeg', 'png', 'webp', 'avif', 'tiff', 'bmp'].includes(ext)) {
+    else if (['jpg', 'jpeg', 'png', 'webp', 'avif', 'tiff', 'bmp', 'jfif', 'svg'].includes(ext)) {
       if (isSticker) {
         resultMeta = await conversionService.createSticker(input.filePath, tempOutputPath, opts);
       } else {
@@ -427,9 +437,11 @@ export async function handleCompression(req, res, next) {
   try {
     const input = await resolveInput(req);
     const ext = path.extname(input.originalName).replace('.', '').toLowerCase();
+    const isAudioInput = ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a'].includes(ext);
+    const outExt = isAudioInput ? 'mp3' : ext;
     const cleanBase = path.parse(input.originalName).name;
     const uploadDir = path.resolve(process.cwd(), 'uploads');
-    const outPath = path.join(uploadDir, `comp-${Date.now()}-${uuidv4()}.${ext}`);
+    const outPath = path.join(uploadDir, `comp-${Date.now()}-${uuidv4()}.${outExt}`);
 
     let compResult = {};
     if (ext === 'pdf') {
@@ -438,7 +450,7 @@ export async function handleCompression(req, res, next) {
       compResult = await conversionService.convertImage(input.filePath, ext, outPath, { quality: 70 });
     } else if (['mp4', 'mov', 'webm'].includes(ext)) {
       compResult = await conversionService.convertVideo(input.filePath, outPath, { crf: 28 });
-    } else if (['mp3', 'wav', 'ogg'].includes(ext)) {
+    } else if (isAudioInput) {
       compResult = await conversionService.convertAudio(input.filePath, outPath, { bitrate: '128k' });
     } else {
       throw new Error(`Compression not supported for .${ext}`);
@@ -448,7 +460,7 @@ export async function handleCompression(req, res, next) {
     const savedFile = await saveBufferAsMediaVaultFile(
       req.user.id,
       outputBuffer,
-      `compressed-${input.originalName}`,
+      `compressed-${cleanBase}.${outExt}`,
       { summary: `Compressed ${ext.toUpperCase()}` }
     );
 
