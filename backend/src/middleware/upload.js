@@ -25,7 +25,7 @@ const storage = multer.diskStorage({
   }
 });
 
-const maxMb = parseInt(process.env.MAX_FILE_SIZE_MB || '100', 10);
+const maxMb = parseInt(process.env.MAX_FILE_SIZE_MB || '1024', 10);
 
 export const upload = multer({
   storage,

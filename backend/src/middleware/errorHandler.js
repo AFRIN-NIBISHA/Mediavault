@@ -3,7 +3,7 @@ export function errorHandler(err, req, res, next) {
 
   // Multer errors
   if (err.code === 'LIMIT_FILE_SIZE') {
-    const maxMb = process.env.MAX_FILE_SIZE_MB || '100';
+    const maxMb = process.env.MAX_FILE_SIZE_MB || '1024';
     return res.status(400).json({
       success: false,
       message: `File size exceeds the allowable limit of ${maxMb}MB.`
