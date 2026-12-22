@@ -9,7 +9,21 @@ const NEURAL_VOICES = {
   'ta-IN': 'ta-IN-PallaviNeural',
   'hi-IN': 'hi-IN-SwaraNeural',
   'ml-IN': 'ml-IN-SobhanaNeural',
-  'te-IN': 'te-IN-ShrutiNeural'
+  'te-IN': 'te-IN-ShrutiNeural',
+  'fr-FR': 'fr-FR-DeniseNeural',
+  'de-DE': 'de-DE-KatjaNeural',
+  'es-ES': 'es-ES-ElviraNeural'
+};
+
+const SHORT_LANG_TO_LOCALE = {
+  en: 'en-IN', eng: 'en-IN', 'en-in': 'en-IN', 'en-us': 'en-IN',
+  ta: 'ta-IN', tam: 'ta-IN', 'ta-in': 'ta-IN',
+  hi: 'hi-IN', hin: 'hi-IN', 'hi-in': 'hi-IN',
+  ml: 'ml-IN', mal: 'ml-IN', 'ml-in': 'ml-IN',
+  te: 'te-IN', tel: 'te-IN', 'te-in': 'te-IN',
+  fr: 'fr-FR', fra: 'fr-FR', 'fr-fr': 'fr-FR',
+  de: 'de-DE', deu: 'de-DE', 'de-de': 'de-DE',
+  es: 'es-ES', spa: 'es-ES', 'es-es': 'es-ES'
 };
 
 const GOOGLE_TTS_LANG = {
@@ -17,8 +31,26 @@ const GOOGLE_TTS_LANG = {
   'ta-IN': 'ta',
   'hi-IN': 'hi',
   'ml-IN': 'ml',
-  'te-IN': 'te'
+  'te-IN': 'te',
+  'fr-FR': 'fr',
+  'de-DE': 'de',
+  'es-ES': 'es'
 };
+
+export function normalizeSpeedOption(speed = 'relaxed') {
+  const s = String(speed || 'relaxed').toLowerCase().trim();
+  if (s === 'slow' || s === '0.75') {
+    return { id: 'slow', label: 'Slow & Clear', edgeRate: '-25%', sapiRate: -4, tempo: 0.78 };
+  }
+  if (s === 'normal' || s === 'natural' || s === '1' || s === '1.0') {
+    return { id: 'normal', label: 'Natural', edgeRate: '-5%', sapiRate: -1, tempo: 1.0 };
+  }
+  if (s === 'fast' || s === '1.2' || s === '1.25') {
+    return { id: 'fast', label: 'Fast', edgeRate: '+12%', sapiRate: 1, tempo: 1.18 };
+  }
+  // Default: calm, unhurried, easy-to-follow pace
+  return { id: 'relaxed', label: 'Relaxed', edgeRate: '-15%', sapiRate: -2, tempo: 0.88 };
+}
 
 const MAX_CACHE_ENTRIES = 40;
 const MAX_TTS_CHARS = 2500;
@@ -130,16 +162,16 @@ function chunkForFallback(text, maxLen = 170) {
   return chunks;
 }
 
-async function synthesizeSegmentEdge(text, lang) {
+async function synthesizeSegmentEdge(text, lang, rateOverride = null) {
   const voice = NEURAL_VOICES[lang] || NEURAL_VOICES['en-IN'];
   const tts = new MsEdgeTTS({
     connectionTimeoutMs: 10000,
-    synthesisTimeoutMs: 15000
+    synthesisTimeoutMs: 25000
   });
   try {
     await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
     const { audioStream } = tts.toStream(escapeXml(text), {
-      rate: lang === 'en-IN' ? '+0%' : '-3%',
+      rate: rateOverride || (lang === 'en-IN' ? '-8%' : '-10%'),
       pitch: '+0Hz'
     });
     const chunks = [];
@@ -255,4 +287,50 @@ export async function synthesizeSpeech(text, preferredLang = 'en-IN') {
   }
 
   return result;
+}
+
+/**
+ * Synthesizes long-form narration (up to 10,000 chars) with Microsoft Edge Neural TTS,
+ * preserving natural pauses and honoring the chosen speaking speed.
+ */
+export async function synthesizeLongNarration(text, options = {}) {
+  const { language = 'en', speed = 'relaxed' } = options;
+  const speedCfg = normalizeSpeedOption(speed);
+  const locale = SHORT_LANG_TO_LOCALE[String(language || 'en').toLowerCase()] || 'en-IN';
+  const safeText = String(text || '').trim().slice(0, 10000);
+  if (!safeText) {
+    throw new Error('No speakable text provided.');
+  }
+
+  // Chunk into natural ~550-character sentence blocks for reliable streaming & calm cadence
+  const chunks = chunkForFallback(safeText, 550);
+  if (!chunks.length) {
+    throw new Error('No readable text found for narration.');
+  }
+
+  const audioBuffers = new Array(chunks.length);
+  const concurrency = 3;
+  let nextIdx = 0;
+
+  const worker = async () => {
+    while (nextIdx < chunks.length) {
+      const i = nextIdx++;
+      audioBuffers[i] = await synthesizeSegmentEdge(chunks[i], locale, speedCfg.edgeRate);
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, chunks.length) }, worker));
+
+  const finalBuffer = Buffer.concat(audioBuffers.filter(Boolean));
+  if (!finalBuffer.length) {
+    throw new Error('Edge Neural TTS returned an empty narration buffer.');
+  }
+
+  return {
+    buffer: finalBuffer,
+    voice: NEURAL_VOICES[locale] || NEURAL_VOICES['en-IN'],
+    locale,
+    speed: speedCfg.id,
+    chunks: chunks.length
+  };
 }

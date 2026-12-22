@@ -351,6 +351,7 @@ export async function handleTextToAudio(req, res, next) {
 
     const {
       language = 'en',
+      speed = 'relaxed',
       saveToVault = true
     } = req.body;
 
@@ -361,7 +362,7 @@ export async function handleTextToAudio(req, res, next) {
     const resultMeta = await conversionService.convertTextToAudio(
       inputPath || text,
       tempOutputPath,
-      { language }
+      { language, speed }
     );
 
     const outputBuffer = fs.readFileSync(tempOutputPath);

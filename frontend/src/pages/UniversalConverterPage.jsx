@@ -137,6 +137,7 @@ export function UniversalConverterPage() {
   const [audioLanguage, setAudioLanguage] = useState('eng');
   const [includeTimestamps, setIncludeTimestamps] = useState(true);
   const [ttsText, setTtsText] = useState('');
+  const [ttsSpeed, setTtsSpeed] = useState('relaxed');
   const [isListening, setIsListening] = useState(false);
   const [speechTranscript, setSpeechTranscript] = useState('');
   const [transcriptViewMode, setTranscriptViewMode] = useState('verbatim');
@@ -257,6 +258,7 @@ export function UniversalConverterPage() {
         }
         formData.append('text', ttsText);
         formData.append('language', audioLanguage || 'en');
+        formData.append('speed', ttsSpeed || 'relaxed');
         setProgressStatus('Neural TTS Engine synthesizing studio MP3 narration...');
         response = await api.post('/converter/text-to-audio', formData);
         clearInterval(timer);
@@ -868,6 +870,23 @@ export function UniversalConverterPage() {
                     </div>
 
                     <div>
+                      <label className="block text-xs font-medium text-surface-600 mb-1.5">
+                        Speaking Speed
+                      </label>
+                      <ElegantSelect
+                        label="Speaking Speed"
+                        value={ttsSpeed}
+                        onChange={(val) => setTtsSpeed(val)}
+                        options={[
+                          { value: 'slow', label: 'Slow & Clear', sub: '0.75x • Easy to follow', glyph: '0.7', badgeClass: 'from-emerald-500 to-teal-600' },
+                          { value: 'relaxed', label: 'Relaxed', sub: '0.85x • Calm default narration', glyph: '0.8', badgeClass: 'from-purple-600 to-indigo-600' },
+                          { value: 'normal', label: 'Natural', sub: '1.0x • Standard pace', glyph: '1.0', badgeClass: 'from-blue-600 to-cyan-600' },
+                          { value: 'fast', label: 'Fast', sub: '1.2x • Quick review', glyph: '1.2', badgeClass: 'from-amber-500 to-orange-600' }
+                        ]}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
                       <label className="block text-xs font-medium text-surface-600 mb-1.5">
                         Output Audio Format
                       </label>

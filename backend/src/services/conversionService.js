@@ -13,6 +13,7 @@ import ffmpeg from 'fluent-ffmpeg';
 import Tesseract from 'tesseract.js';
 import PDFKit from 'pdfkit';
 import { removeBackground } from './aiService.js';
+import { synthesizeLongNarration, normalizeSpeedOption } from './ttsService.js';
 
 // Configure fluent-ffmpeg with installed binary path
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
@@ -1631,9 +1632,34 @@ export function convertAudio(inputPath, outputPath, options = {}) {
 }
 
 /**
+ * Format raw text (resumes, PDFs, bullet lists, notes) so TTS pauses naturally
+ * after every heading, bullet, and line instead of rushing through them as one run-on sentence.
+ */
+function formatTextForNaturalSpeech(rawText = '') {
+  return String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/[\u2022\u25CF\u2023\u25E6\u25AA\u25B8]/g, '\n')
+    .replace(/[\u2013\u2014]/g, ', ')
+    .replace(/\s*\|\s*/g, ', ')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .map((line) => {
+      if (/[.!?,;:]$/.test(line)) return line;
+      return `${line}.`;
+    })
+    .join(' ')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Synthesize speech into WAV using Windows SAPI COM object (Offline)
  */
-function synthesizeWithWindowsSapi(text, tempWavPath) {
+function synthesizeWithWindowsSapi(text, tempWavPath, sapiRate = -2) {
   return new Promise((resolve, reject) => {
     const tempDir = path.dirname(tempWavPath);
     if (!fs.existsSync(tempDir)) {
@@ -1642,14 +1668,13 @@ function synthesizeWithWindowsSapi(text, tempWavPath) {
     const tempScriptPath = path.join(tempDir, `sapi-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.ps1`);
     const tempTxtPath = path.join(tempDir, `sapi-text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.txt`);
 
-    // Clean bullets, symbols, and formatting that could slow down SAPI speech engine
-    const normalizedText = text
-      .replace(/[\u2022\u25CF\u2023\u25E6]/g, ', ')
-      .replace(/[\u2013\u2014]/g, ' - ')
-      .replace(/[^\x20-\x7E\u00A0-\u024F\u0B80-\u0BFF\n\r\t.,!?'"()\-:;]/g, ' ')
+    // Preserve natural sentence stops while removing unsupported symbols
+    const normalizedText = formatTextForNaturalSpeech(text)
+      .replace(/[^\x20-\x7E\u00A0-\u024F\u0B80-\u0BFF\u0900-\u097F\u0D00-\u0D7F\u0C00-\u0C7F\n\r\t.,!?'"()\-:;]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
+    const safeRate = Math.max(-10, Math.min(10, Number.isFinite(Number(sapiRate)) ? Math.round(Number(sapiRate)) : -2));
     fs.writeFileSync(tempTxtPath, normalizedText, 'utf-8');
 
     const psScript = `
@@ -1659,13 +1684,13 @@ $stream = New-Object -ComObject SAPI.SpFileStream
 $wavPath = "${tempWavPath.replace(/\\/g, '\\\\')}"
 $stream.Open($wavPath, 3, $false)
 $voice.AudioOutputStream = $stream
-$voice.Rate = 1
+$voice.Rate = ${safeRate}
 $voice.Speak($text)
 $stream.Close()
 `;
     fs.writeFileSync(tempScriptPath, psScript, 'utf-8');
 
-    execFile('powershell', ['-ExecutionPolicy', 'Bypass', '-File', tempScriptPath], { timeout: 60000 }, (err) => {
+    execFile('powershell', ['-ExecutionPolicy', 'Bypass', '-File', tempScriptPath], { timeout: 120000 }, (err) => {
       try { if (fs.existsSync(tempScriptPath)) fs.unlinkSync(tempScriptPath); } catch {}
       try { if (fs.existsSync(tempTxtPath)) fs.unlinkSync(tempTxtPath); } catch {}
 
@@ -1680,13 +1705,14 @@ $stream.Close()
 
 /**
  * Convert Text to Spoken Audio (MP3)
- * Uses high-fidelity offline speech synthesis:
- * 1. Windows Native SAPI Speech Synthesizer (Instant, 100% offline, crystal-clear human voice)
- * 2. Multi-sentence online synthesis with short timeout
- * 3. Never writes silence; ensures every single word is rendered into the final MP3 audio!
+ * Uses high-fidelity speech synthesis with natural pauses and calm pacing:
+ * 1. Microsoft Edge Neural TTS (multi-language, studio natural voice, configurable speed)
+ * 2. Windows Native SAPI Speech Synthesizer (100% offline fallback with calm Rate & pauses)
+ * 3. Google Translate TTS chunks (fallback)
  */
 export async function convertTextToAudio(textOrFilePath, outputPath, options = {}) {
-  const { language = 'en' } = options;
+  const { language = 'en', speed = 'relaxed' } = options;
+  const speedCfg = normalizeSpeedOption(speed);
 
   let rawText = '';
   if (typeof textOrFilePath === 'string' && fs.existsSync(textOrFilePath)) {
@@ -1707,28 +1733,25 @@ export async function convertTextToAudio(textOrFilePath, outputPath, options = {
     rawText = String(textOrFilePath || '');
   }
 
-  // Clean trigger phrases and sanitize text
-  let cleanText = rawText
-    .replace(/txt\s+to\s+audio/gi, '')
-    .replace(/text\s+to\s+audio/gi, '')
-    .replace(/text\s+to\s+speech/gi, '')
-    .replace(/txt\s+to\s+speech/gi, '')
-    .replace(/text\s+to\s+mp3/gi, '')
-    .replace(/txt\s+to\s+mp3/gi, '')
-    .replace(/to\s+audio/gi, '')
-    .replace(/to\s+speech/gi, '')
-    .replace(/[\u2022\u25CF\u2023\u25E6]/g, ', ')
-    .replace(/[\u2013\u2014]/g, ' - ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  // Clean trigger phrases while PRESERVING line breaks so headings/bullets pause naturally
+  let cleanText = formatTextForNaturalSpeech(
+    rawText
+      .replace(/txt\s+to\s+audio/gi, '')
+      .replace(/text\s+to\s+audio/gi, '')
+      .replace(/text\s+to\s+speech/gi, '')
+      .replace(/txt\s+to\s+speech/gi, '')
+      .replace(/text\s+to\s+mp3/gi, '')
+      .replace(/txt\s+to\s+mp3/gi, '')
+      .replace(/to\s+audio/gi, '')
+      .replace(/to\s+speech/gi, '')
+  );
 
   // If a massive document (e.g. 50-page PDF with 30,000+ characters) is uploaded for TTS,
   // cap to the first 10,000 characters (~1,500 words / 10-12 mins of audio) to guarantee
-  // ultra-fast synthesis (under 8 seconds) without exceeding browser connection timeouts.
+  // snappy synthesis without exceeding browser connection timeouts.
   const MAX_TTS_CHARS = 10000;
   let wasTruncated = false;
   if (cleanText.length > MAX_TTS_CHARS) {
-    // Find the last period, question mark, or newline before MAX_TTS_CHARS
     const sentenceEnd = cleanText.lastIndexOf('.', MAX_TTS_CHARS);
     if (sentenceEnd > MAX_TTS_CHARS * 0.7) {
       cleanText = cleanText.substring(0, sentenceEnd + 1);
@@ -1748,13 +1771,28 @@ export async function convertTextToAudio(textOrFilePath, outputPath, options = {
   }
 
   let generatedSuccess = false;
+  let providerUsed = 'unknown';
 
-  // STRATEGY 1: On Windows, use built-in SAPI Speech Synthesizer
-  // It is fast, offline, and guaranteed to produce real spoken words for any text!
-  if (process.platform === 'win32') {
+  // STRATEGY 1: Microsoft Edge Neural TTS (natural cadence, multi-language, speed control)
+  try {
+    const neuralRes = await synthesizeLongNarration(cleanText, {
+      language,
+      speed: speedCfg.id
+    });
+    if (neuralRes?.buffer?.length > 1000) {
+      fs.writeFileSync(outputPath, neuralRes.buffer);
+      generatedSuccess = true;
+      providerUsed = `edge-neural:${neuralRes.voice}`;
+    }
+  } catch (edgeErr) {
+    console.warn('Edge Neural TTS narration failed, falling back to offline SAPI:', edgeErr.message);
+  }
+
+  // STRATEGY 2: On Windows, offline SAPI Speech Synthesizer with calm rate & line pauses
+  if (!generatedSuccess && process.platform === 'win32') {
     const tempWav = path.join(outDir, `sapi-out-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.wav`);
     try {
-      await synthesizeWithWindowsSapi(cleanText, tempWav);
+      await synthesizeWithWindowsSapi(cleanText, tempWav, speedCfg.sapiRate);
       if (fs.existsSync(tempWav) && fs.statSync(tempWav).size > 1000) {
         // Convert SAPI WAV to MP3 using ffmpeg
         await new Promise((resolve, reject) => {
@@ -1767,6 +1805,7 @@ export async function convertTextToAudio(textOrFilePath, outputPath, options = {
             .run();
         });
         generatedSuccess = fs.existsSync(outputPath) && fs.statSync(outputPath).size > 1000;
+        if (generatedSuccess) providerUsed = 'windows-sapi-offline';
       }
     } catch (sapiErr) {
       console.warn('SAPI synthesis attempt failed:', sapiErr.message);
@@ -1775,7 +1814,7 @@ export async function convertTextToAudio(textOrFilePath, outputPath, options = {
     }
   }
 
-  // STRATEGY 2: If SAPI was not used or failed, try online Google TTS with fast timeout
+  // STRATEGY 3: If both Edge Neural and SAPI failed, try Google TTS with fast timeout
   if (!generatedSuccess) {
     const langMap = {
       eng: 'en', en: 'en',
@@ -1841,6 +1880,7 @@ export async function convertTextToAudio(textOrFilePath, outputPath, options = {
       const finalBuffer = Buffer.concat(buffers);
       fs.writeFileSync(outputPath, finalBuffer);
       generatedSuccess = true;
+      providerUsed = 'google-tts';
     }
   }
 
@@ -1853,6 +1893,9 @@ export async function convertTextToAudio(textOrFilePath, outputPath, options = {
     outputPath,
     textLength: cleanText.length,
     language,
+    speed: speedCfg.id,
+    provider: providerUsed,
+    truncated: wasTruncated,
     size: fs.statSync(outputPath).size
   };
 }
