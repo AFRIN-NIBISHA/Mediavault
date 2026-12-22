@@ -1,9 +1,9 @@
 /**
  * MediaVault Service Worker (PWA + Offline Engine)
- * Cache Name: mediavault-pwa-v1
+ * Cache Name: mediavault-pwa-v2
  */
 
-const CACHE_NAME = 'mediavault-pwa-v1';
+const CACHE_NAME = 'mediavault-pwa-v2';
 const OFFLINE_URL = '/offline.html';
 
 const PRECACHE_ASSETS = [
@@ -114,7 +114,10 @@ self.addEventListener('fetch', (event) => {
     caches.match(request).then((cachedResponse) => {
       const fetchPromise = fetch(request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
+          const ct = networkResponse?.headers?.get('content-type') || '';
+          const isAsset = url.pathname.startsWith('/assets/') || /\.(js|mjs|css|png|jpg|jpeg|webp|gif|svg|ico|woff2?)$/i.test(url.pathname);
+          // Never poison JS/CSS cache with HTML SPA fallback responses
+          if (networkResponse && networkResponse.status === 200 && !(isAsset && ct.includes('text/html'))) {
             const responseClone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => {
               cache.put(request, responseClone);

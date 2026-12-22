@@ -93,11 +93,23 @@ const frontendDistDir = process.env.FRONTEND_DIST_DIR
   : path.resolve(__dirname, '../../frontend/dist');
 
 if (fs.existsSync(path.join(frontendDistDir, 'index.html'))) {
+  // Always serve fresh index.html and sw.js so updates never hit stale asset hashes
+  app.use((req, res, next) => {
+    if (req.path === '/' || req.path === '/index.html' || req.path === '/sw.js') {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+    next();
+  });
   app.use(express.static(frontendDistDir));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
       return next();
     }
+    // Never return index.html for missing JS/CSS/media assets (causes blank white MIME error!)
+    if (req.path.startsWith('/assets/') || /\.(js|mjs|css|map|png|jpg|jpeg|webp|gif|svg|ico|woff2?|ttf|json|webmanifest)$/i.test(req.path)) {
+      return res.status(404).send('Asset not found');
+    }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res.sendFile(path.join(frontendDistDir, 'index.html'));
   });
 }

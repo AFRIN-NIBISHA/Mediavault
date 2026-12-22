@@ -213,7 +213,7 @@ function createTray() {
   }
 }
 
-function createMainWindow() {
+async function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 860,
@@ -298,6 +298,26 @@ function createMainWindow() {
     mainWindow = null;
   });
 
+  // Clear stale JS/CSS HTTP & Service Worker caches (preserves localStorage, login & DB history!)
+  try {
+    await session.defaultSession.clearCache();
+    await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] });
+  } catch (cacheErr) {
+    console.warn('Cache cleanup skipped:', cacheErr.message);
+  }
+
+  // Auto-retry if initial load hits a transient error instead of leaving a white screen
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDesc, validatedURL) => {
+    if (errorCode !== -3 && validatedURL?.startsWith(APP_URL)) {
+      console.warn(`Desktop load failed (${errorCode}: ${errorDesc}), retrying...`);
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadURL(APP_URL);
+        }
+      }, 800);
+    }
+  });
+
   mainWindow.loadURL(APP_URL);
 }
 
@@ -305,7 +325,7 @@ app.whenReady().then(async () => {
   createSplashWindow();
   try {
     await startBackendIfNeeded(DEFAULT_PORT);
-    createMainWindow();
+    await createMainWindow();
     createTray();
   } catch (err) {
     if (splashWindow && !splashWindow.isDestroyed()) {
