@@ -362,6 +362,52 @@ export function selectResumeTemplate(prompt = '', roleTitle = '') {
   return RESUME_TEMPLATES[keys[Math.abs(hash) % keys.length]];
 }
 
+const KNOWN_ROLE_TITLES = [
+  [/\bfull[\s-]*stack(?:\s+(?:web|software))?\s+(?:developer|engineer)\b/i, 'Full Stack Software Engineer'],
+  [/\bfront[\s-]*end(?:\s+(?:web|software))?\s+(?:developer|engineer)\b/i, 'Frontend Software Engineer'],
+  [/\bback[\s-]*end(?:\s+(?:web|software))?\s+(?:developer|engineer)\b/i, 'Backend Software Engineer'],
+  [/\bmachine\s+learning\s+engineer\b/i, 'Machine Learning Engineer'],
+  [/\bdata\s+scientist\b/i, 'Data Scientist'],
+  [/\bdata\s+analyst\b/i, 'Data Analyst'],
+  [/\bbusiness\s+analyst\b/i, 'Business Analyst'],
+  [/\bfinancial\s+analyst\b/i, 'Financial Analyst'],
+  [/\bcyber\s*security\s+(?:analyst|engineer)\b/i, 'Cybersecurity Engineer'],
+  [/\bui\s*\/?\s*ux\s+designer\b/i, 'UI/UX Designer'],
+  [/\bproduct\s+designer\b/i, 'Product Designer'],
+  [/\bgraphic\s+designer\b/i, 'Graphic Designer'],
+  [/\bproduct\s+manager\b/i, 'Product Manager'],
+  [/\bproject\s+manager\b/i, 'Project Manager'],
+  [/\bdevops\s+engineer\b/i, 'DevOps Engineer'],
+  [/\bcloud\s+(?:architect|engineer)\b/i, 'Cloud Engineer'],
+  [/\bmobile(?:\s+app)?\s+(?:developer|engineer)\b/i, 'Mobile App Developer'],
+  [/\bandroid\s+developer\b/i, 'Android Developer'],
+  [/\bflutter\s+developer\b/i, 'Flutter Developer'],
+  [/\breact(?:\.?js)?\s+developer\b/i, 'React Developer'],
+  [/\bnode(?:\.?js)?\s+developer\b/i, 'Node.js Developer'],
+  [/\bpython\s+developer\b/i, 'Python Developer'],
+  [/\bjava\s+developer\b/i, 'Java Developer'],
+  [/\bai\s+engineer\b/i, 'AI Engineer'],
+  [/\bqa\s+(?:engineer|tester|analyst)\b/i, 'QA Automation Engineer'],
+  [/\bsoftware\s+developer\b/i, 'Software Developer'],
+  [/\bsoftware\s+engineer\b/i, 'Software Engineer'],
+  [/\bweb\s+developer\b/i, 'Web Developer'],
+  [/\bdigital\s+market(?:er|ing)\b/i, 'Digital Marketing Specialist'],
+  [/\bhr\s+manager\b/i, 'HR Manager'],
+  [/\baccountant\b/i, 'Accountant']
+];
+
+const NON_NAME_WORDS = /^(Full|Senior|Junior|Data|Software|Web|Ui|Ux|Product|Modern|Classic|Ats|Me|My|Us|Fresh|Fresher|High|Best|Good|Top|Score|Resume|Student|Intern|Developer|Engineer|Designer|Analyst|Executive|Minimal|Creative|Academic|Professional|A|An|The)$/i;
+
+function extractCleanRoleTitle(prompt = '', matchedProfile = DEFAULT_ROLE_PROFILE) {
+  const text = String(prompt || '');
+  // 1. Exact known job title mentioned in prompt
+  for (const [regex, title] of KNOWN_ROLE_TITLES) {
+    if (regex.test(text)) return title;
+  }
+  // 2. Otherwise always use the matched role profile's clean professional title (never raw prompt words!)
+  return matchedProfile.title;
+}
+
 /**
  * Extract structured candidate details directly from natural user prompt + account fallback
  */
@@ -369,19 +415,17 @@ export function extractResumeData(prompt = '', topic = '', user = {}) {
   const text = String(prompt || '');
   const matchedProfile = ROLE_PROFILES.find((p) => p.match.test(`${topic} ${text}`)) || DEFAULT_ROLE_PROFILE;
 
-  // Extract explicit email / phone / name if user wrote them in prompt
+  // Extract explicit email / phone / name / city if user wrote them in prompt
   const emailMatch = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
   const phoneMatch = text.match(/(\+?\d[\d\s-]{8,14}\d)/);
   const nameMatch = text.match(/(?:name(?:\s+is)?|for)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})(?:\s|,|\.|$)/);
   const cityMatch = text.match(/\b(Chennai|Bengaluru|Bangalore|Hyderabad|Mumbai|Delhi|Pune|Coimbatore|Madurai|Kochi|Trivandrum|Kolkata|Noida|Gurgaon)\b/i);
 
-  const cleanTopic = topic && topic.length >= 3 && !/^(resume|cv|biodata)$/i.test(topic.trim())
-    ? topic.replace(/\b(resume|cv|ats|template|modern|minimal|executive|classic|creative|fresher|pdf|docx|word|format)\b/gi, '').replace(/\s+/g, ' ').trim()
-    : '';
-  const roleTitle = cleanTopic.length >= 3 ? cleanTopic : matchedProfile.title;
+  const roleTitle = extractCleanRoleTitle(text, matchedProfile);
 
   const isFresher = /(fresher|student|intern|graduate|entry[\s-]*level|b\.?tech|b\.?e\b|cse)/i.test(`${text} ${topic}`);
-  const candidateName = (nameMatch?.[1] && !/^(Full|Senior|Junior|Data|Software|Web|Ui|Ux|Product|Modern|Classic|Ats)$/i.test(nameMatch[1].split(' ')[0]))
+  const rawNameFirst = nameMatch?.[1]?.split(/\s+/)[0] || '';
+  const candidateName = (nameMatch?.[1] && !NON_NAME_WORDS.test(rawNameFirst))
     ? nameMatch[1].trim()
     : (user.fullName || user.username || 'Candidate Name');
 

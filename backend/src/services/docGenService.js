@@ -145,7 +145,8 @@ export function analyzeDocPrompt(message = '') {
   // 5. Extract Topic Title safely capped to max 50 chars
   let topic = 'Professional Presentation';
   const cleanMessage = message
-    .replace(/\b(create|ready|generate|make|write|prepare|panni tha|ready pannu|kudu|thanga|podu|eluthi tha|in|format|file|document|sheet|pdf|word|excel|ppt|pptx|docx|xlsx|la|-la|pathi|oru|slides|slide|theme|light|dark|with|for|this)\b/gi, '')
+    .replace(/\b(create|ready|generate|make|write|prepare|give|build|draft|design|want|need|please|pls|panni tha|ready pannu|pannu|panni|kudu|thanga|podu|eluthi tha|venum|mathiri|irukanum|vachu|in|of|to|on|at|by|a|an|the|me|my|us|i|you|format|file|document|sheet|pdf|word|excel|ppt|pptx|docx|xlsx|la|-la|pathi|oru|slides|slide|theme|light|dark|with|for|this|that|ats|score|scores|scored|friendly|high|best|good|top|above|over|below|professional|modern|classic|executive|minimal|creative|resume|resumes|cv|biodata|template|templates|style)\b/gi, '')
+    .replace(/\b\d{1,3}%?\b/g, '')
     .replace(/[^a-zA-Z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -177,8 +178,11 @@ export function isDocCreationRequest(message = '') {
   const lower = message.toLowerCase().trim();
   const creationTriggers = [
     'create', 'ready', 'generate', 'write', 'make', 'prepare', 'draft',
+    'give', 'build', 'design', 'need', 'want', 'send', 'get me',
     'panni tha', 'ready pannu', 'kudu', 'eluthi tha', 'senju tha', 'panni kudu',
-    'உருவாக்கு', 'தயார் செய்', 'எழுதி தா'
+    'venum', 'vendum', 'pannu', 'tha',
+    'உருவாக்கு', 'தயார் செய்', 'எழுதி தா',
+    'बनाओ', 'बनाएं', 'തയ്യാറാക്കൂ', 'ഉണ്ടാക്കൂ', 'తయారు చేయి', 'చేయి'
   ];
 
   const docKeywords = [
