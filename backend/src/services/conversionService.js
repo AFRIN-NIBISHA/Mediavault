@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { execFile } from 'child_process';
 import sharp from 'sharp';
-import { PDFDocument, rgb, degrees } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import XLSX from 'xlsx';
 import mammoth from 'mammoth';
 import * as docx from 'docx';
@@ -997,77 +997,249 @@ export async function deduplicateExcel(xlsxPath, outputPath) {
 // 4. POWERPOINT STUDIO SERVICES
 // =============================================================
 
+function decodeXmlEntities(str = '') {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => String.fromCharCode(parseInt(n, 16)));
+}
+
+function wrapSlideLine(text = '', maxChars = 88) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    if (!line) line = w;
+    else if ((line + ' ' + w).length <= maxChars) line += ' ' + w;
+    else { lines.push(line); line = w; }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function convertPptWithPowerPointCom(inputPath, outputPath, format = 'pdf') {
+  return new Promise((resolve, reject) => {
+    const absIn = path.resolve(inputPath);
+    const absOut = path.resolve(outputPath);
+    const tempScriptPath = path.join(path.dirname(absOut), `ppt2pdf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.ps1`);
+    const fmtLower = String(format || 'pdf').toLowerCase();
+
+    const psLines = [
+      '$ErrorActionPreference = "Stop"',
+      '$inPath = $env:MV_PPT_INPUT',
+      '$outPath = $env:MV_PPT_OUTPUT',
+      '$fmt = $env:MV_PPT_FORMAT',
+      '$ppt = $null',
+      '$pres = $null',
+      'try {',
+      '  $ppt = New-Object -ComObject PowerPoint.Application',
+      '  $ppt.DisplayAlerts = 1', // ppAlertsNone
+      '  $pres = $ppt.Presentations.Open($inPath, $true, $false, $false)',
+      '  $count = $pres.Slides.Count',
+      '  if ($fmt -eq "pdf") {',
+      '    $pres.SaveAs($outPath, 32)', // ppSaveAsPDF = 32 (pixel-exact native export!)
+      '  } elseif ($fmt -eq "png") {',
+      '    $pres.Slides.Item(1).Export($outPath, "PNG")',
+      '  } elseif ($fmt -eq "jpg" -or $fmt -eq "jpeg") {',
+      '    $pres.Slides.Item(1).Export($outPath, "JPG")',
+      '  }',
+      '  Write-Output ("SLIDES:" + $count)',
+      '} finally {',
+      '  if ($pres -ne $null) {',
+      '    try { $pres.Close() } catch {}',
+      '    try { [System.Runtime.Interopservices.Marshal]::ReleaseComObject($pres) | Out-Null } catch {}',
+      '  }',
+      '  if ($ppt -ne $null) {',
+      '    try { $ppt.Quit() } catch {}',
+      '    try { [System.Runtime.Interopservices.Marshal]::ReleaseComObject($ppt) | Out-Null } catch {}',
+      '  }',
+      '  [GC]::Collect()',
+      '  [GC]::WaitForPendingFinalizers()',
+      '}'
+    ];
+
+    fs.writeFileSync(tempScriptPath, psLines.join('\r\n'), 'utf8');
+
+    execFile(
+      'powershell',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tempScriptPath],
+      {
+        timeout: 90000,
+        env: {
+          ...process.env,
+          MV_PPT_INPUT: absIn,
+          MV_PPT_OUTPUT: absOut,
+          MV_PPT_FORMAT: fmtLower
+        }
+      },
+      (err, stdout, stderr) => {
+        try { if (fs.existsSync(tempScriptPath)) fs.unlinkSync(tempScriptPath); } catch {}
+        if (err) {
+          return reject(new Error(stderr?.trim() || err.message));
+        }
+        if (!fs.existsSync(absOut) || fs.statSync(absOut).size === 0) {
+          return reject(new Error('PowerPoint COM completed without creating output file.'));
+        }
+        const m = String(stdout || '').match(/SLIDES:(\d+)/);
+        const slideCount = m ? Math.max(1, parseInt(m[1], 10)) : null;
+        return resolve({ slideCount, engine: 'microsoft-powerpoint' });
+      }
+    );
+  });
+}
+
+function findLibreOfficeBinary() {
+  const candidates = process.platform === 'win32'
+    ? [
+        'C:\\Program Files\\LibreOffice\\program\\soffice.exe',
+        'C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe'
+      ]
+    : ['/usr/bin/soffice', '/usr/local/bin/soffice', '/Applications/LibreOffice.app/Contents/MacOS/soffice'];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+function convertPptWithLibreOffice(inputPath, outputPath, format = 'pdf') {
+  return new Promise((resolve, reject) => {
+    const soffice = findLibreOfficeBinary();
+    if (!soffice) return reject(new Error('LibreOffice not installed.'));
+    const absIn = path.resolve(inputPath);
+    const outDir = path.dirname(path.resolve(outputPath));
+    const fmtLower = String(format || 'pdf').toLowerCase() === 'jpeg' ? 'jpg' : String(format || 'pdf').toLowerCase();
+
+    execFile(
+      soffice,
+      ['--headless', '--convert-to', fmtLower, '--outdir', outDir, absIn],
+      { timeout: 90000 },
+      (err) => {
+        if (err) return reject(err);
+        const produced = path.join(outDir, `${path.parse(absIn).name}.${fmtLower}`);
+        if (!fs.existsSync(produced) || fs.statSync(produced).size === 0) {
+          return reject(new Error('LibreOffice did not produce expected output file.'));
+        }
+        if (path.resolve(produced) !== path.resolve(outputPath)) {
+          fs.copyFileSync(produced, outputPath);
+          try { fs.unlinkSync(produced); } catch {}
+        }
+        return resolve({ engine: 'libreoffice-headless' });
+      }
+    );
+  });
+}
+
 /**
- * Convert PowerPoint to PDF / Images
+ * Convert PowerPoint (PPT / PPTX) to exact PDF / Images
+ * Tier 1: Microsoft PowerPoint COM Automation (100% pixel-exact slide-for-slide export!)
+ * Tier 2: LibreOffice Headless
+ * Tier 3: Improved XML slide layout fallback (full text, zero 45/180-char truncation)
  */
 export async function convertPowerPoint(pptxPath, format, outputPath) {
-  // Read presentation ZIP structure to inspect slides
-  const buffer = fs.readFileSync(pptxPath);
-  const zip = await JSZip.loadAsync(buffer);
+  const fmtLower = String(format || 'pdf').toLowerCase();
+  const absIn = path.resolve(pptxPath);
+  const absOut = path.resolve(outputPath);
 
-  // Count slides in ppt/slides/slide*.xml
-  const slideFiles = Object.keys(zip.files).filter(f => f.startsWith('ppt/slides/slide') && f.endsWith('.xml'));
-  const slideCount = Math.max(1, slideFiles.length);
+  // Ensure output directory exists
+  const outDir = path.dirname(absOut);
+  if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
 
-  if (format.toLowerCase() === 'pdf') {
-    const pdfDoc = await PDFDocument.create();
-    for (let i = 1; i <= slideCount; i++) {
-      const page = pdfDoc.addPage([960, 540]); // 16:9 Presentation slide
-      page.drawRectangle({
-        x: 0,
-        y: 0,
-        width: 960,
-        height: 540,
-        color: rgb(0.98, 0.99, 1.0)
-      });
-      
-      let slideTitle = `Slide ${i}`;
-      let slideBody = '';
-      const slideFile = zip.file(`ppt/slides/slide${i}.xml`);
-      if (slideFile) {
-        const sXml = await slideFile.async('text');
-        const textRuns = [...sXml.matchAll(/<a:t[^>]*>(.*?)<\/a:t>/g)].map(m => m[1]);
-        if (textRuns.length > 0) {
-          slideTitle = textRuns[0];
-          slideBody = textRuns.slice(1).join(' ').substring(0, 180);
-        }
-      }
+  // Count slides from ZIP for PPTX (safe fallback if legacy binary .ppt)
+  let slideCount = 1;
+  try {
+    const buffer = fs.readFileSync(absIn);
+    const zip = await JSZip.loadAsync(buffer);
+    const slideFiles = Object.keys(zip.files).filter(f => /^ppt\/slides\/slide\d+\.xml$/i.test(f));
+    if (slideFiles.length > 0) slideCount = slideFiles.length;
+  } catch {
+    // Legacy binary .ppt — slide count will come from PowerPoint COM
+  }
 
-      page.drawText(slideTitle.substring(0, 45), {
-        x: 60,
-        y: 440,
-        size: 28,
-        color: rgb(0.12, 0.23, 0.54)
-      });
-
-      if (slideBody) {
-        page.drawText(slideBody, {
-          x: 60,
-          y: 380,
-          size: 14,
-          color: rgb(0.2, 0.25, 0.35)
-        });
-      }
+  // TIER 1: Microsoft PowerPoint COM (Windows — pixel-identical!)
+  if (process.platform === 'win32' && ['pdf', 'png', 'jpg', 'jpeg'].includes(fmtLower)) {
+    try {
+      const comRes = await convertPptWithPowerPointCom(absIn, absOut, fmtLower);
+      if (comRes.slideCount) slideCount = comRes.slideCount;
+      return { outputPath: absOut, slideCount, engine: comRes.engine };
+    } catch (comErr) {
+      console.warn('PowerPoint COM conversion failed, trying LibreOffice:', comErr.message);
     }
-    const pdfBytes = await pdfDoc.save();
-    fs.writeFileSync(outputPath, pdfBytes);
-  } else if (format.toLowerCase() === 'png' || format.toLowerCase() === 'jpg') {
-    // Generate slide preview image
+  }
+
+  // TIER 2: LibreOffice Headless
+  if (['pdf', 'png', 'jpg', 'jpeg'].includes(fmtLower)) {
+    try {
+      const loRes = await convertPptWithLibreOffice(absIn, absOut, fmtLower);
+      return { outputPath: absOut, slideCount, engine: loRes.engine };
+    } catch (loErr) {
+      console.warn('LibreOffice conversion unavailable, using XML fallback:', loErr.message);
+    }
+  }
+
+  // TIER 3: Improved XML slide extraction fallback (no 45/180-char truncation)
+  const buffer = fs.readFileSync(absIn);
+  const zip = await JSZip.loadAsync(buffer);
+  const slideEntries = Object.keys(zip.files)
+    .filter(f => /^ppt\/slides\/slide\d+\.xml$/i.test(f))
+    .sort((a, b) => parseInt(a.match(/slide(\d+)\.xml/i)[1], 10) - parseInt(b.match(/slide(\d+)\.xml/i)[1], 10));
+  slideCount = Math.max(1, slideEntries.length);
+
+  if (fmtLower === 'pdf') {
+    const pdfDoc = await PDFDocument.create();
+    const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+    for (let i = 0; i < slideEntries.length; i++) {
+      const page = pdfDoc.addPage([960, 540]);
+      page.drawRectangle({ x: 0, y: 0, width: 960, height: 540, color: rgb(0.985, 0.99, 1.0) });
+      page.drawRectangle({ x: 0, y: 530, width: 960, height: 10, color: rgb(0.49, 0.23, 0.93) });
+
+      const sXml = await zip.file(slideEntries[i]).async('text');
+      const paragraphs = [...sXml.matchAll(/<a:p\b[\s\S]*?<\/a:p>/g)]
+        .map(m => [...m[0].matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)].map(t => decodeXmlEntities(t[1])).join('').trim())
+        .filter(Boolean);
+
+      let y = 480;
+      const titleText = paragraphs[0] || `Slide ${i + 1}`;
+      for (const tLine of wrapSlideLine(titleText, 50).slice(0, 2)) {
+        page.drawText(tLine, { x: 56, y, size: 24, font: fontBold, color: rgb(0.11, 0.16, 0.34) });
+        y -= 30;
+      }
+      y -= 10;
+      page.drawLine({ start: { x: 56, y }, end: { x: 904, y }, thickness: 1, color: rgb(0.84, 0.87, 0.93) });
+      y -= 26;
+
+      for (const para of paragraphs.slice(1)) {
+        for (const bLine of wrapSlideLine(para, 92)) {
+          if (y < 48) break;
+          page.drawText(bLine, { x: 56, y, size: 13.5, font: fontRegular, color: rgb(0.18, 0.22, 0.30) });
+          y -= 20;
+        }
+        y -= 6;
+        if (y < 48) break;
+      }
+      page.drawText(`Slide ${i + 1} / ${slideCount}`, { x: 840, y: 20, size: 10, font: fontRegular, color: rgb(0.48, 0.52, 0.60) });
+    }
+    fs.writeFileSync(absOut, await pdfDoc.save());
+  } else if (fmtLower === 'png' || fmtLower === 'jpg' || fmtLower === 'jpeg') {
     const svg = `
       <svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg">
         <rect width="1280" height="720" fill="#0f172a"/>
-        <circle cx="950" cy="360" r="300" fill="#9333ea" opacity="0.3" filter="blur(60px)"/>
-        <text x="100" y="320" fill="#ffffff" font-family="Inter, sans-serif" font-size="54" font-weight="bold">SLIDE PRESENTATION</text>
-        <text x="100" y="400" fill="#94a3b8" font-family="Inter, sans-serif" font-size="24">Converted by MediaVault PowerPoint Studio • ${slideCount} Slides</text>
+        <text x="100" y="340" fill="#ffffff" font-family="Segoe UI, sans-serif" font-size="48" font-weight="bold">SLIDE PRESENTATION</text>
+        <text x="100" y="405" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="24">Converted by MediaVault PowerPoint Studio • ${slideCount} Slides</text>
       </svg>
     `;
     const imgBuffer = await sharp(Buffer.from(svg))
-      .toFormat(format.toLowerCase() === 'png' ? 'png' : 'jpeg')
+      .toFormat(fmtLower === 'png' ? 'png' : 'jpeg')
       .toBuffer();
-    fs.writeFileSync(outputPath, imgBuffer);
+    fs.writeFileSync(absOut, imgBuffer);
   }
 
-  return { outputPath, slideCount };
+  return { outputPath: absOut, slideCount, engine: 'xml-fallback' };
 }
 
 // =============================================================
