@@ -170,12 +170,21 @@ export async function handleUniversalConvert(req, res, next) {
       throw new Error(`Format .${ext} is currently unsupported for conversion to .${normTarget}`);
     }
 
+    // Support multi-slide PowerPoint image export bundled cleanly into a single ZIP archive
+    const actualOutputPath = resultMeta.finalOutputPath || tempOutputPath;
+    const effectiveExt = resultMeta.overrideExt || normTarget;
+    let effectiveFilename = outFilename;
+    if (resultMeta.overrideExt === 'zip' && !outFilename.toLowerCase().endsWith('.zip')) {
+      const base = path.parse(input.originalName).name;
+      effectiveFilename = `${base}_all_${resultMeta.slideCount || 'slides'}_slides.zip`;
+    }
+
     // Verify output file exists on disk
-    if (!fs.existsSync(tempOutputPath)) {
+    if (!fs.existsSync(actualOutputPath)) {
       throw new Error('Output conversion file was not created.');
     }
 
-    const outputBuffer = fs.readFileSync(tempOutputPath);
+    const outputBuffer = fs.readFileSync(actualOutputPath);
     let savedFile = null;
 
     const shouldSaveToVault = saveToVault !== false && saveToVault !== 'false';
@@ -183,10 +192,13 @@ export async function handleUniversalConvert(req, res, next) {
       savedFile = await saveBufferAsMediaVaultFile(
         req.user.id,
         outputBuffer,
-        outFilename,
-        { summary: `Converted ${ext.toUpperCase()} to ${normTarget.toUpperCase()}` }
+        effectiveFilename,
+        { summary: `Converted ${ext.toUpperCase()} to ${effectiveExt.toUpperCase()}` }
       );
     }
+
+    // Strip bulky base64 slideImages before logging to processing_jobs JSONB
+    const { slideImages, ...loggableMeta } = resultMeta;
 
     // Log in processing_jobs
     await query(
@@ -195,31 +207,34 @@ export async function handleUniversalConvert(req, res, next) {
       [
         req.user.id,
         savedFile ? savedFile.id : null,
-        JSON.stringify({ from: ext, to: normTarget, ...resultMeta })
+        JSON.stringify({ from: ext, to: effectiveExt, ...loggableMeta })
       ]
     );
 
-    const isImgOutput = ['webp', 'png', 'jpg', 'jpeg', 'gif'].includes(normTarget);
+    const isImgOutput = ['webp', 'png', 'jpg', 'jpeg', 'gif'].includes(effectiveExt);
     const mimeGuess =
-      normTarget === 'txt' ? 'text/plain;charset=utf-8' :
-      normTarget === 'csv' ? 'text/csv;charset=utf-8' :
-      normTarget === 'json' ? 'application/json;charset=utf-8' :
-      normTarget === 'html' ? 'text/html;charset=utf-8' :
-      normTarget === 'pdf' ? 'application/pdf' :
-      isImgOutput ? `image/${normTarget === 'jpg' ? 'jpeg' : normTarget}` :
+      effectiveExt === 'txt' ? 'text/plain;charset=utf-8' :
+      effectiveExt === 'csv' ? 'text/csv;charset=utf-8' :
+      effectiveExt === 'json' ? 'application/json;charset=utf-8' :
+      effectiveExt === 'html' ? 'text/html;charset=utf-8' :
+      effectiveExt === 'pdf' ? 'application/pdf' :
+      effectiveExt === 'zip' ? 'application/zip' :
+      isImgOutput ? `image/${effectiveExt === 'jpg' ? 'jpeg' : effectiveExt}` :
       'application/octet-stream';
     const dataUrlFallback = (!savedFile && outputBuffer.length <= 5 * 1024 * 1024)
       ? `data:${mimeGuess};base64,${outputBuffer.toString('base64')}`
       : null;
     const previewUrl = isImgOutput
-      ? `data:image/${normTarget === 'jpg' ? 'jpeg' : normTarget};base64,${outputBuffer.toString('base64')}`
+      ? `data:image/${effectiveExt === 'jpg' ? 'jpeg' : effectiveExt};base64,${outputBuffer.toString('base64')}`
       : (savedFile ? `/api/files/${savedFile.id}/download` : dataUrlFallback);
 
     res.json({
       success: true,
-      message: `Successfully converted to ${normTarget.toUpperCase()}.`,
+      message: slideImages?.length > 1
+        ? `Successfully exported all ${slideImages.length} slides as images (bundled in ZIP).`
+        : `Successfully converted to ${effectiveExt.toUpperCase()}.`,
       file: savedFile,
-      filename: outFilename,
+      filename: effectiveFilename,
       downloadUrl: savedFile ? `/api/files/${savedFile.id}/download` : dataUrlFallback,
       previewUrl,
       transcript: resultMeta.transcript || null,

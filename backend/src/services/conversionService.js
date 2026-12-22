@@ -1025,14 +1025,25 @@ function convertPptWithPowerPointCom(inputPath, outputPath, format = 'pdf') {
   return new Promise((resolve, reject) => {
     const absIn = path.resolve(inputPath);
     const absOut = path.resolve(outputPath);
-    const tempScriptPath = path.join(path.dirname(absOut), `ppt2pdf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.ps1`);
     const fmtLower = String(format || 'pdf').toLowerCase();
+    const isImageExport = ['png', 'jpg', 'jpeg'].includes(fmtLower);
+    const ppFormat = fmtLower === 'png' ? 'PNG' : 'JPG';
+    const fileExt = fmtLower === 'png' ? 'png' : 'jpg';
+    const workId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tempScriptPath = path.join(path.dirname(absOut), `ppt2out-${workId}.ps1`);
+    const slidesDir = isImageExport ? path.join(path.dirname(absOut), `ppt-slides-${workId}`) : '';
+    if (isImageExport && !fs.existsSync(slidesDir)) {
+      fs.mkdirSync(slidesDir, { recursive: true });
+    }
 
     const psLines = [
       '$ErrorActionPreference = "Stop"',
       '$inPath = $env:MV_PPT_INPUT',
       '$outPath = $env:MV_PPT_OUTPUT',
       '$fmt = $env:MV_PPT_FORMAT',
+      '$slidesDir = $env:MV_PPT_SLIDES_DIR',
+      '$ppFmt = $env:MV_PPT_PP_FORMAT',
+      '$fileExt = $env:MV_PPT_FILE_EXT',
       '$ppt = $null',
       '$pres = $null',
       'try {',
@@ -1042,10 +1053,12 @@ function convertPptWithPowerPointCom(inputPath, outputPath, format = 'pdf') {
       '  $count = $pres.Slides.Count',
       '  if ($fmt -eq "pdf") {',
       '    $pres.SaveAs($outPath, 32)', // ppSaveAsPDF = 32 (pixel-exact native export!)
-      '  } elseif ($fmt -eq "png") {',
-      '    $pres.Slides.Item(1).Export($outPath, "PNG")',
-      '  } elseif ($fmt -eq "jpg" -or $fmt -eq "jpeg") {',
-      '    $pres.Slides.Item(1).Export($outPath, "JPG")',
+      '  } else {',
+      '    for ($i = 1; $i -le $count; $i++) {',
+      '      $num = $i.ToString("D2")',
+      '      $slideFile = Join-Path $slidesDir ("slide_" + $num + "." + $fileExt)',
+      '      $pres.Slides.Item($i).Export($slideFile, $ppFmt)',
+      '    }',
       '  }',
       '  Write-Output ("SLIDES:" + $count)',
       '} finally {',
@@ -1068,25 +1081,85 @@ function convertPptWithPowerPointCom(inputPath, outputPath, format = 'pdf') {
       'powershell',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tempScriptPath],
       {
-        timeout: 90000,
+        timeout: 120000,
         env: {
           ...process.env,
           MV_PPT_INPUT: absIn,
           MV_PPT_OUTPUT: absOut,
-          MV_PPT_FORMAT: fmtLower
+          MV_PPT_FORMAT: fmtLower,
+          MV_PPT_SLIDES_DIR: slidesDir,
+          MV_PPT_PP_FORMAT: ppFormat,
+          MV_PPT_FILE_EXT: fileExt
         }
       },
-      (err, stdout, stderr) => {
+      async (err, stdout, stderr) => {
         try { if (fs.existsSync(tempScriptPath)) fs.unlinkSync(tempScriptPath); } catch {}
         if (err) {
+          try { if (slidesDir && fs.existsSync(slidesDir)) fs.rmSync(slidesDir, { recursive: true, force: true }); } catch {}
           return reject(new Error(stderr?.trim() || err.message));
-        }
-        if (!fs.existsSync(absOut) || fs.statSync(absOut).size === 0) {
-          return reject(new Error('PowerPoint COM completed without creating output file.'));
         }
         const m = String(stdout || '').match(/SLIDES:(\d+)/);
         const slideCount = m ? Math.max(1, parseInt(m[1], 10)) : null;
-        return resolve({ slideCount, engine: 'microsoft-powerpoint' });
+
+        if (!isImageExport) {
+          if (!fs.existsSync(absOut) || fs.statSync(absOut).size === 0) {
+            return reject(new Error('PowerPoint COM completed without creating output file.'));
+          }
+          return resolve({ slideCount, engine: 'microsoft-powerpoint' });
+        }
+
+        // Collect ALL exported slide images in exact slide order
+        try {
+          const exported = fs.readdirSync(slidesDir)
+            .filter((f) => f.endsWith(`.${fileExt}`))
+            .sort();
+          if (exported.length === 0) {
+            throw new Error('No slide images were exported by PowerPoint.');
+          }
+
+          const mimeType = fileExt === 'png' ? 'image/png' : 'image/jpeg';
+          const slideImages = exported.map((fname, idx) => {
+            const buf = fs.readFileSync(path.join(slidesDir, fname));
+            return {
+              index: idx + 1,
+              filename: fname,
+              size: buf.length,
+              dataUrl: `data:${mimeType};base64,${buf.toString('base64')}`
+            };
+          });
+
+          if (exported.length === 1) {
+            fs.copyFileSync(path.join(slidesDir, exported[0]), absOut);
+            return resolve({
+              slideCount: 1,
+              engine: 'microsoft-powerpoint',
+              slideImages,
+              finalOutputPath: absOut,
+              overrideExt: fileExt
+            });
+          }
+
+          // Multi-slide deck: bundle ALL slides into one downloadable .ZIP archive!
+          const zip = new JSZip();
+          for (const fname of exported) {
+            zip.file(fname, fs.readFileSync(path.join(slidesDir, fname)));
+          }
+          const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+          const zipOutPath = absOut.replace(/\.[^.]+$/, '.zip');
+          fs.writeFileSync(zipOutPath, zipBuf);
+
+          return resolve({
+            slideCount: exported.length,
+            engine: 'microsoft-powerpoint',
+            slideImages,
+            finalOutputPath: zipOutPath,
+            overrideExt: 'zip'
+          });
+        } catch (packErr) {
+          return reject(packErr);
+        } finally {
+          try { if (slidesDir && fs.existsSync(slidesDir)) fs.rmSync(slidesDir, { recursive: true, force: true }); } catch {}
+        }
       }
     );
   });
@@ -1164,7 +1237,14 @@ export async function convertPowerPoint(pptxPath, format, outputPath) {
     try {
       const comRes = await convertPptWithPowerPointCom(absIn, absOut, fmtLower);
       if (comRes.slideCount) slideCount = comRes.slideCount;
-      return { outputPath: absOut, slideCount, engine: comRes.engine };
+      return {
+        outputPath: comRes.finalOutputPath || absOut,
+        finalOutputPath: comRes.finalOutputPath || absOut,
+        overrideExt: comRes.overrideExt || null,
+        slideCount,
+        slideImages: comRes.slideImages || null,
+        engine: comRes.engine
+      };
     } catch (comErr) {
       console.warn('PowerPoint COM conversion failed, trying LibreOffice:', comErr.message);
     }

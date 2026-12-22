@@ -1241,7 +1241,9 @@ export function UniversalConverterPage() {
                         className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-600/20 transition-all cursor-pointer"
                       >
                         <Download className="w-4 h-4" />
-                        Download Output File
+                        {result.metadata?.slideImages?.length > 1
+                          ? `Download All ${result.metadata.slideImages.length} Slides (.ZIP)`
+                          : 'Download Output File'}
                       </a>
                     )}
                   </div>

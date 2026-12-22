@@ -43,6 +43,8 @@ export function ConverterOutputPreview({ result, selectedTool }) {
   const [copied, setCopied] = useState(false);
 
   const ext = getExt(result?.filename);
+  const slideImages = Array.isArray(result?.metadata?.slideImages) ? result.metadata.slideImages : [];
+  const hasMultiSlideImages = slideImages.length > 0;
   const inlineUrl = result?.fileId
     ? `/api/files/${result.fileId}/preview`
     : (result?.previewUrl || result?.downloadUrl);
@@ -183,8 +185,52 @@ export function ConverterOutputPreview({ result, selectedTool }) {
         </div>
       </div>
 
+      {/* 0. Multi-Slide PowerPoint Image Gallery (ALL slides with individual Download buttons!) */}
+      {hasMultiSlideImages && (
+        <div className="rounded-2xl border border-purple-200 overflow-hidden bg-white">
+          <div className="px-3.5 py-2.5 bg-gradient-to-r from-purple-50 to-indigo-50 border-b border-purple-200 flex items-center justify-between text-[11px] font-bold text-purple-900">
+            <span className="inline-flex items-center gap-1.5">
+              <Presentation className="w-3.5 h-3.5 text-purple-600" />
+              Exported Slide Images ({slideImages.length} / {slideImages.length} Slides)
+            </span>
+            <span className="text-[10px] font-semibold text-purple-700">
+              Download individually or all as ZIP below
+            </span>
+          </div>
+          <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[520px] overflow-y-auto bg-surface-50">
+            {slideImages.map((slide) => (
+              <div
+                key={slide.index}
+                className="rounded-xl overflow-hidden bg-white border border-surface-200 shadow-sm flex flex-col"
+              >
+                <div className="bg-surface-900 flex items-center justify-center p-1">
+                  <img
+                    src={slide.dataUrl}
+                    alt={`Slide ${slide.index}`}
+                    className="w-full h-36 object-contain rounded"
+                  />
+                </div>
+                <div className="px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
+                  <div className="min-w-0">
+                    <p className="font-bold text-surface-900 truncate">Slide {slide.index}</p>
+                    <p className="text-[10px] text-surface-400">{formatBytes(slide.size || 0)}</p>
+                  </div>
+                  <a
+                    href={slide.dataUrl}
+                    download={slide.filename || `slide_${slide.index}.png`}
+                    className="shrink-0 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold transition-colors"
+                  >
+                    Download
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 1. Images / GIF / Stickers */}
-      {isImage && inlineUrl && (
+      {!hasMultiSlideImages && isImage && inlineUrl && (
         <div className="flex flex-col items-center justify-center p-4 bg-surface-50 rounded-2xl border border-surface-200">
           <div className="p-4 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:12px_12px] rounded-2xl border border-surface-200 shadow-sm flex items-center justify-center min-w-[180px] min-h-[180px]">
             <img
