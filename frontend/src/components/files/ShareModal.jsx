@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Share2,
   Copy,
@@ -6,7 +6,8 @@ import {
   Lock,
   Calendar,
   Globe,
-  ShieldCheck
+  ShieldCheck,
+  ExternalLink
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { ElegantSelect } from '../common/ElegantSelect';
@@ -22,6 +23,18 @@ export function ShareModal({ isOpen, onClose, file }) {
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const { addToast } = useToast();
+
+  // Always reset modal state whenever a different file is selected or modal opens/closes
+  // so the previously generated link is NEVER reused for another file.
+  useEffect(() => {
+    setGeneratedLink('');
+    setCopied(false);
+    setPassword('');
+    setUsePassword(false);
+    setAccessType('view');
+    setExpiresInDays('7');
+    setLoading(false);
+  }, [file?.id, isOpen]);
 
   const handleCreateShare = async (e) => {
     e.preventDefault();
@@ -207,11 +220,20 @@ export function ShareModal({ isOpen, onClose, file }) {
               <button
                 type="button"
                 onClick={handleCopy}
-                className="px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                className="px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all cursor-pointer"
               >
                 {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 <span>{copied ? 'Copied' : 'Copy'}</span>
               </button>
+              <a
+                href={generatedLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open share link in new tab"
+                className="p-2.5 bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 border border-surface-200 dark:border-surface-700 text-surface-700 dark:text-surface-200 rounded-xl flex items-center justify-center transition-colors"
+              >
+                <ExternalLink className="w-4 h-4" />
+              </a>
             </div>
           </div>
 

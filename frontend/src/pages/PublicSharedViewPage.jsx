@@ -31,6 +31,13 @@ export function PublicSharedViewPage() {
     setLoading(true);
     setErrorMsg('');
     setRichPreview(null);
+    if (!pwd) {
+      setData(null);
+      setRequiresPassword(false);
+      setPassword('');
+      setCopied(false);
+      setHtmlMode('visual');
+    }
     try {
       const res = await api.get(`/shares/public/${token}`, {
         params: pwd ? { password: pwd } : undefined
