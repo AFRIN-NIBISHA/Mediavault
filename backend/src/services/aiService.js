@@ -9,39 +9,134 @@ import crypto from 'crypto';
  * built-in algorithmic vision processing engines for 100% offline reliability.
  */
 
+// Cached neural background removal model (BRIA RMBG-1.4 — studio-grade portrait/object/logo cutouts)
+let rmbgCache = null;
+let rmbgLoadPromise = null;
+
+async function getRmbgPipeline() {
+  if (rmbgCache) return rmbgCache;
+  if (rmbgLoadPromise) return rmbgLoadPromise;
+
+  rmbgLoadPromise = (async () => {
+    try {
+      const { AutoModel, AutoProcessor, RawImage, env } = await import('@xenova/transformers');
+      env.allowRemoteModels = true;
+      const model = await AutoModel.from_pretrained('briaai/RMBG-1.4', {
+        config: { model_type: 'custom' },
+        quantized: true
+      });
+      const processor = await AutoProcessor.from_pretrained('briaai/RMBG-1.4', {
+        config: {
+          do_normalize: true,
+          do_pad: false,
+          do_rescale: true,
+          do_resize: true,
+          image_mean: [0.5, 0.5, 0.5],
+          feature_extractor_type: 'ImageFeatureExtractor',
+          image_std: [1, 1, 1],
+          resample: 2,
+          rescale_factor: 0.00392156862745098,
+          size: { width: 1024, height: 1024 }
+        }
+      });
+      rmbgCache = { model, processor, RawImage };
+      return rmbgCache;
+    } catch (err) {
+      console.warn('RMBG-1.4 load failed, will use algorithmic fallback:', err.message);
+      return null;
+    } finally {
+      rmbgLoadPromise = null;
+    }
+  })();
+
+  return rmbgLoadPromise;
+}
+
 // -------------------------------------------------------------
-// 1. AI BACKGROUND REMOVAL (Transparent PNG Output)
+// 1. AI BACKGROUND REMOVAL (Neural RMBG-1.4 + Safe Fallback)
 // -------------------------------------------------------------
 export async function removeBackground(imagePath) {
   try {
-    const image = sharp(imagePath);
-    const meta = await image.metadata();
-    const origW = meta.width;
-    const origH = meta.height;
+    // Respect EXIF orientation (crucial for phone portrait photos!)
+    const oriented = sharp(imagePath).rotate();
+    const origRaw = await oriented.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const origW = origRaw.info.width;
+    const origH = origRaw.info.height;
 
-    // Check if the image already has transparency
-    if (meta.hasAlpha) {
-      const stats = await image.stats();
+    // Preserve already-transparent images directly as PNG
+    const srcMeta = await sharp(imagePath).metadata();
+    if (srcMeta.hasAlpha) {
+      const stats = await sharp(imagePath).stats();
       if (stats.channels[3] && stats.channels[3].min < 50 && stats.channels[3].mean < 240) {
-        // Image already has clear transparency, return as PNG buffer
-        const existingAlphaBuf = await image.png().toBuffer();
+        const existingAlphaBuf = await sharp(imagePath).rotate().png().toBuffer();
         return {
           buffer: existingAlphaBuf,
           width: origW,
           height: origH,
           format: 'png',
-          hasAlpha: true
+          hasAlpha: true,
+          engine: 'preserved-alpha'
         };
       }
     }
 
-    // Work at normalized resolution for robust multi-modal segmentation
+    // PRIMARY: Real Neural AI Background Removal (BRIA RMBG-1.4)
+    const rmbg = await getRmbgPipeline();
+    if (rmbg) {
+      try {
+        const rgbData = await sharp(origRaw.data, {
+          raw: { width: origW, height: origH, channels: 4 }
+        })
+          .removeAlpha()
+          .raw()
+          .toBuffer();
+
+        const rawImg = new rmbg.RawImage(new Uint8ClampedArray(rgbData), origW, origH, 3);
+        const { pixel_values } = await rmbg.processor(rawImg);
+        const { output } = await rmbg.model({ input: pixel_values });
+        const mask = await rmbg.RawImage.fromTensor(output[0].mul(255).to('uint8')).resize(origW, origH);
+
+        const total = origW * origH;
+        const cutData = Buffer.from(origRaw.data);
+        let fgPixels = 0;
+        for (let i = 0; i < total; i++) {
+          const a = mask.data[i];
+          cutData[i * 4 + 3] = a;
+          if (a > 128) fgPixels++;
+        }
+
+        const fgRatio = fgPixels / total;
+        // Sanity check: only accept cutout when a real foreground subject was detected (>2% area)
+        if (fgRatio >= 0.02) {
+          const outputBuffer = await sharp(cutData, {
+            raw: { width: origW, height: origH, channels: 4 }
+          })
+            .png({ compressionLevel: 8 })
+            .toBuffer();
+
+          return {
+            buffer: outputBuffer,
+            width: origW,
+            height: origH,
+            format: 'png',
+            hasAlpha: true,
+            engine: 'rmbg-1.4-neural'
+          };
+        }
+        console.warn(`RMBG-1.4 detected only ${(fgRatio * 100).toFixed(2)}% foreground; trying fallback.`);
+      } catch (neuralErr) {
+        console.warn('RMBG-1.4 inference failed, falling back:', neuralErr.message);
+      }
+    }
+
+    // FALLBACK: Algorithmic segmentation (only when offline / model unavailable)
     const maxDim = 600;
     const scale = Math.min(1, maxDim / Math.max(origW, origH));
     const workW = Math.round(origW * scale);
     const workH = Math.round(origH * scale);
 
     const workRaw = await sharp(imagePath)
+      .rotate()
       .resize(workW, workH)
       .ensureAlpha()
       .raw()
@@ -233,12 +328,7 @@ export async function removeBackground(imagePath) {
       .blur(1.5)
       .toBuffer();
 
-    // Get original raw RGBA buffer
-    const origRaw = await sharp(imagePath)
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-
+    // Reuse EXIF-oriented original raw RGBA buffer
     const cutData = Buffer.from(origRaw.data);
     for (let i = 0; i < origW * origH; i++) {
       cutData[i * 4 + 3] = smoothAlpha[i];

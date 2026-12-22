@@ -187,16 +187,27 @@ export async function handleUniversalConvert(req, res, next) {
     );
 
     const isImgOutput = ['webp', 'png', 'jpg', 'jpeg', 'gif'].includes(normTarget);
+    const mimeGuess =
+      normTarget === 'txt' ? 'text/plain;charset=utf-8' :
+      normTarget === 'csv' ? 'text/csv;charset=utf-8' :
+      normTarget === 'json' ? 'application/json;charset=utf-8' :
+      normTarget === 'html' ? 'text/html;charset=utf-8' :
+      normTarget === 'pdf' ? 'application/pdf' :
+      isImgOutput ? `image/${normTarget === 'jpg' ? 'jpeg' : normTarget}` :
+      'application/octet-stream';
+    const dataUrlFallback = (!savedFile && outputBuffer.length <= 5 * 1024 * 1024)
+      ? `data:${mimeGuess};base64,${outputBuffer.toString('base64')}`
+      : null;
     const previewUrl = isImgOutput
       ? `data:image/${normTarget === 'jpg' ? 'jpeg' : normTarget};base64,${outputBuffer.toString('base64')}`
-      : (savedFile ? `/api/files/${savedFile.id}/download` : null);
+      : (savedFile ? `/api/files/${savedFile.id}/download` : dataUrlFallback);
 
     res.json({
       success: true,
       message: `Successfully converted to ${normTarget.toUpperCase()}.`,
       file: savedFile,
       filename: outFilename,
-      downloadUrl: savedFile ? `/api/files/${savedFile.id}/download` : null,
+      downloadUrl: savedFile ? `/api/files/${savedFile.id}/download` : dataUrlFallback,
       previewUrl,
       transcript: resultMeta.transcript || null,
       verbatim: resultMeta.verbatim || null,
