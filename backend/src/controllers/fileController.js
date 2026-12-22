@@ -137,9 +137,13 @@ export async function getFiles(req, res) {
     }
 
     if (category && category !== 'all') {
-      conditions.push(`f.file_category = $${paramIndex}`);
-      params.push(category);
-      paramIndex++;
+      if (category === 'documents') {
+        conditions.push(`f.file_category IN ('documents', 'pdfs')`);
+      } else {
+        conditions.push(`f.file_category = $${paramIndex}`);
+        params.push(category);
+        paramIndex++;
+      }
     }
 
     if (favorite === 'true') {
