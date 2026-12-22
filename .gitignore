@@ -44,3 +44,6 @@ desktop.ini
 *.sublime-project
 *.sublime-workspace
 
+# Runtime Tesseract OCR language models
+*.traineddata
+

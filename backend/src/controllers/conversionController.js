@@ -249,20 +249,47 @@ export async function handleUniversalConvert(req, res, next) {
 }
 
 /**
- * OCR Text Extraction
+ * OCR Text Extraction (Image to Text / Scanned Document OCR)
  */
 export async function handleOcr(req, res, next) {
   try {
     const input = await resolveInput(req);
-    const { language = 'eng' } = req.body;
+    const { language = 'eng', saveToVault = true } = req.body;
 
     const ocrResult = await conversionService.runOcr(input.filePath, language);
+    const cleanBase = path.parse(input.originalName || 'image').name;
+    const outFilename = `${cleanBase}-extracted-text.txt`;
+    const outputBuffer = Buffer.from(ocrResult.text || '', 'utf-8');
+
+    let savedFile = null;
+    const shouldSaveToVault = saveToVault !== false && saveToVault !== 'false';
+    if (shouldSaveToVault && ocrResult.text) {
+      savedFile = await saveBufferAsMediaVaultFile(
+        req.user.id,
+        outputBuffer,
+        outFilename,
+        { summary: `Extracted text (${ocrResult.wordCount || 0} words • ${ocrResult.confidence || 0}% confidence)` }
+      );
+    }
+
+    const downloadFallback = `data:text/plain;charset=utf-8,${encodeURIComponent(ocrResult.text || '')}`;
 
     res.json({
       success: true,
+      message: ocrResult.text
+        ? 'Text extracted from image successfully.'
+        : 'No readable text was detected in this image.',
       text: ocrResult.text,
       confidence: ocrResult.confidence,
-      lines: ocrResult.lines
+      lines: ocrResult.lines,
+      wordCount: ocrResult.wordCount,
+      charCount: ocrResult.charCount,
+      language: ocrResult.language,
+      source: ocrResult.source,
+      filename: outFilename,
+      file: savedFile,
+      size: outputBuffer.length,
+      downloadUrl: savedFile ? `/api/files/${savedFile.id}/download` : downloadFallback
     });
   } catch (err) {
     next(err);
@@ -498,7 +525,8 @@ export async function getToolsCatalog(req, res) {
     { id: 'extract-zip', studio: 'archive', title: 'Extract ZIP Archive', desc: 'Unpack ZIP contents into individual files', from: 'zip', to: '*' },
 
     // AI Studio
-    { id: 'ai-ocr', studio: 'ai', title: 'AI Optical Character Recognition (OCR)', desc: 'Extract text from scanned documents and photos', from: 'png', to: 'txt' }
+    { id: 'img-to-txt', studio: 'image', title: 'Image to Text (OCR)', desc: 'Extract editable text from photos, screenshots, and receipts', from: 'png', to: 'txt' },
+    { id: 'ai-ocr', studio: 'ai', title: 'AI Image / PDF to Text (OCR)', desc: 'Extract text from scanned documents, screenshots, and photos', from: 'png', to: 'txt' }
   ];
 
   res.json({ success: true, count: tools.length, tools });

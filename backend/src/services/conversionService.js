@@ -2562,13 +2562,82 @@ export async function extractArchive(zipPath, targetDir) {
 // =============================================================
 
 /**
- * OCR Text Extraction from Image
+ * OCR Text Extraction from Image or text-bearing PDF
+ * - Preprocesses images with Sharp (EXIF rotate, upscale small text, normalize contrast)
+ * - Safely handles Tesseract v5+ responses where data.lines may be undefined
  */
-export async function runOcr(imagePath, language = 'eng') {
-  const result = await Tesseract.recognize(imagePath, language);
+export async function runOcr(filePath, language = 'eng') {
+  const ext = path.extname(filePath || '').replace('.', '').toLowerCase();
+
+  // If user uploads a PDF into OCR, extract embedded selectable text cleanly first
+  if (ext === 'pdf') {
+    const dataBuffer = fs.readFileSync(filePath);
+    const parsed = await extractPdfText(dataBuffer, { strict: false });
+    const pdfText = (parsed.text || '').trim();
+    if (pdfText.length >= 2) {
+      const lines = pdfText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const words = pdfText.split(/\s+/).filter(Boolean);
+      return {
+        text: pdfText,
+        confidence: 99,
+        lines,
+        wordCount: words.length,
+        charCount: pdfText.length,
+        language,
+        source: 'pdf-text'
+      };
+    }
+    throw new Error('This PDF appears to be a scanned image without embedded text. Please upload a PNG or JPG screenshot of the page to run Image-to-Text OCR.');
+  }
+
+  // Preprocess image for much sharper OCR accuracy on screenshots & phone photos
+  let ocrInput = filePath;
+  try {
+    const meta = await sharp(filePath).rotate().metadata();
+    let pipeline = sharp(filePath).rotate();
+    if (meta.width && meta.width < 1200) {
+      const scale = Math.min(3, Math.ceil(1400 / meta.width));
+      pipeline = pipeline.resize({ width: meta.width * scale, kernel: sharp.kernel.lanczos3 });
+    }
+    const preprocessed = await pipeline
+      .grayscale()
+      .normalize()
+      .sharpen()
+      .png()
+      .toBuffer();
+    if (preprocessed && preprocessed.length > 0) {
+      ocrInput = preprocessed;
+    }
+  } catch (prepErr) {
+    console.warn('OCR Sharp preprocessing skipped:', prepErr.message);
+  }
+
+  const supportedLangs = new Set(['eng', 'tam', 'hin', 'fra', 'deu', 'spa', 'mal', 'tel']);
+  const langMap = { en: 'eng', ta: 'tam', hi: 'hin', fr: 'fra', de: 'deu', es: 'spa', ml: 'mal', te: 'tel' };
+  const rawLang = String(language || 'eng').toLowerCase().trim();
+  const normalizedLang = supportedLangs.has(rawLang) ? rawLang : (langMap[rawLang] || 'eng');
+
+  const result = await Tesseract.recognize(ocrInput, normalizedLang);
+  const rawText = String(result?.data?.text || '')
+    .split(/\r?\n/)
+    .map(l => l.trimEnd())
+    .join('\n')
+    .trim();
+
+  const lines = Array.isArray(result?.data?.lines) && result.data.lines.length > 0
+    ? result.data.lines.map(l => String(l?.text || '').trim()).filter(Boolean)
+    : rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+  const words = rawText ? rawText.split(/\s+/).filter(Boolean) : [];
+  const confidence = Number.isFinite(result?.data?.confidence) ? Math.round(result.data.confidence) : 0;
+
   return {
-    text: result.data.text,
-    confidence: result.data.confidence,
-    lines: result.data.lines.map(l => l.text.trim()).filter(l => l.length > 0)
+    text: rawText,
+    confidence,
+    lines,
+    wordCount: words.length,
+    charCount: rawText.length,
+    language: normalizedLang,
+    source: 'tesseract-ocr'
   };
 }

@@ -82,6 +82,7 @@ const TOOLS = [
   { id: 'img-to-png', studio: 'image', title: 'Image to PNG', desc: 'Convert any image format to lossless 32-bit transparent PNG.', from: 'ANY', to: 'PNG', icon: ImageIcon },
   { id: 'img-to-avif', studio: 'image', title: 'Image to AVIF', desc: 'Convert images to cutting-edge high-efficiency AVIF standard.', from: 'JPG/PNG', to: 'AVIF', icon: ImageIcon },
   { id: 'img-to-jpg', studio: 'image', title: 'Image to JPG', desc: 'Convert modern image formats (WebP, AVIF, TIFF) to universal JPG.', from: 'ANY', to: 'JPG', icon: ImageIcon },
+  { id: 'img-to-txt', studio: 'image', title: 'Image to Text (OCR)', desc: 'Extract editable text from photos, screenshots, receipts, and handwritten/printed images.', from: 'IMAGE', to: 'TXT', icon: FileText },
 
   // GIF
   { id: 'video-to-gif', studio: 'gif', title: 'Video to GIF', desc: 'Create silky smooth animated GIFs from MP4, MOV, or WebM clips.', from: 'MP4/MOV', to: 'GIF', icon: Film },
@@ -111,7 +112,7 @@ const TOOLS = [
   { id: 'extract-zip-bundle', studio: 'archive', title: 'Extract ZIP Archive', desc: 'Unpack all internal files from any standard ZIP archive into MediaVault.', from: 'ZIP', to: 'FILES', icon: Archive },
 
   // AI Studio
-  { id: 'ai-ocr-text', studio: 'ai', title: 'AI Optical Character Recognition (OCR)', desc: 'Extract editable text from scanned documents, receipts, screenshots, and photos.', from: 'IMG/PDF', to: 'TXT', icon: Sparkles }
+  { id: 'ai-ocr-text', studio: 'ai', title: 'AI Image / PDF to Text (OCR)', desc: 'Extract editable text from scanned documents, receipts, screenshots, and photos.', from: 'IMG/PDF', to: 'TXT', icon: Sparkles }
 ];
 
 export function UniversalConverterPage() {
@@ -177,6 +178,8 @@ export function UniversalConverterPage() {
       setIsLoadingVault(false);
     }
   };
+
+  const isOcrTool = (id) => id === 'ai-ocr-text' || id === 'img-to-txt';
 
   const handleSelectTool = (tool) => {
     setSelectedTool(tool);
@@ -300,19 +303,24 @@ export function UniversalConverterPage() {
             : (selectedFile?.vaultId ? `/api/files/${selectedFile.vaultId}/download` : null),
           file: response.data.file
         });
-      } else if (selectedTool.id === 'ai-ocr-text') {
+      } else if (isOcrTool(selectedTool.id)) {
         appendSourceFile();
         formData.append('language', ocrLanguage);
-        setProgressStatus('AI Neural Engine analyzing characters & words...');
+        setProgressStatus('AI OCR Engine scanning image & extracting text...');
         response = await api.post('/converter/ocr', formData);
         clearInterval(timer);
         setProgress(100);
-        setProgressStatus('OCR Extraction Complete!');
+        setProgressStatus('Text Extraction Complete!');
         setResult({
           type: 'ocr',
-          text: response.data.text,
+          text: response.data.text || '',
           confidence: response.data.confidence,
-          lines: response.data.lines
+          lines: response.data.lines || [],
+          wordCount: response.data.wordCount,
+          charCount: response.data.charCount,
+          filename: response.data.filename || 'extracted-text.txt',
+          downloadUrl: response.data.downloadUrl || null,
+          file: response.data.file || null
         });
       } else if (selectedTool.id === 'pdf-compress' || selectedTool.id === 'audio-compress' || selectedTool.id === 'video-compress') {
         appendSourceFile();
@@ -435,6 +443,19 @@ export function UniversalConverterPage() {
     } finally {
       setIsProcessing(false);
     }
+  };
+
+  const downloadOcrAsTxt = () => {
+    const content = result?.text || '';
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = result?.filename || 'extracted-text.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   const copyOcrToClipboard = () => {
@@ -719,7 +740,7 @@ export function UniversalConverterPage() {
               </div>
 
               {/* Format selection if multiple targets possible */}
-              {['image', 'pdf', 'word', 'excel', 'audio', 'video'].includes(selectedTool.studio) && (
+              {['image', 'pdf', 'word', 'excel', 'audio', 'video'].includes(selectedTool.studio) && !isOcrTool(selectedTool.id) && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                   <div>
                     <label className="block text-xs font-medium text-surface-600 mb-1.5">
@@ -807,7 +828,7 @@ export function UniversalConverterPage() {
               )}
 
               {/* OCR language */}
-              {selectedTool.id === 'ai-ocr-text' && (
+              {isOcrTool(selectedTool.id) && (
                 <div>
                   <label className="block text-xs font-medium text-surface-600 mb-1.5">
                     Recognition Language
@@ -1198,21 +1219,49 @@ export function UniversalConverterPage() {
               {/* OCR Text Result */}
               {result.type === 'ocr' && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-surface-600 uppercase tracking-wider">
-                      Extracted Text ({result.confidence ? `${Math.round(result.confidence)}% Confidence` : 'Verified'})
-                    </span>
-                    <button
-                      onClick={copyOcrToClipboard}
-                      className="inline-flex items-center gap-1 px-3 py-1 bg-surface-100 hover:bg-surface-200 rounded-lg text-xs font-semibold text-surface-700 transition-colors"
-                    >
-                      {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      {copied ? 'Copied!' : 'Copy Text'}
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-surface-700 uppercase tracking-wider">
+                        Extracted Text
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 text-[11px] font-semibold">
+                        {result.confidence ? `${Math.round(result.confidence)}% Confidence` : 'Verified'}
+                      </span>
+                      <span className="text-[11px] text-surface-500">
+                        {(result.text || '').trim() ? (result.text || '').trim().split(/\s+/).length : 0} words • {(result.text || '').length} chars
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={copyOcrToClipboard}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface-100 hover:bg-surface-200 rounded-lg text-xs font-semibold text-surface-700 transition-colors cursor-pointer"
+                      >
+                        {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copied ? 'Copied!' : 'Copy Text'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={downloadOcrAsTxt}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 rounded-lg text-xs font-semibold text-white shadow-sm transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Download TXT
+                      </button>
+                    </div>
                   </div>
-                  <pre className="p-4 bg-surface-50 rounded-2xl border border-surface-200 text-surface-900 text-xs font-mono max-h-64 overflow-y-auto whitespace-pre-wrap leading-relaxed">
-                    {result.text || 'No text detected in this image.'}
-                  </pre>
+                  <textarea
+                    rows={8}
+                    value={result.text || ''}
+                    onChange={(e) => setResult({ ...result, text: e.target.value })}
+                    placeholder="No text detected in this image."
+                    className="w-full p-4 bg-surface-50 rounded-2xl border border-surface-200 text-surface-900 text-xs sm:text-sm font-mono max-h-80 overflow-y-auto whitespace-pre-wrap leading-relaxed focus:ring-2 focus:ring-purple-500 focus:outline-none resize-y"
+                  />
+                  {result.file && (
+                    <p className="text-[11px] text-emerald-700 font-medium">
+                      Saved to MediaVault as {result.filename}
+                    </p>
+                  )}
                 </div>
               )}
 
